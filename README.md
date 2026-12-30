@@ -9,7 +9,7 @@ Play it at https://shkshair-create.github.io/rickshaw-rush/
 - Keyboard: Arrow keys or WASD to drive, Space for boost, R to restart, P or Esc to pause, M to mute.
 - Phone: on-screen buttons at the bottom (left, right, gas, brake, boost).
 
-The world is built in streamed chunks. Terrain, roads, trees, rocks, bushes and town props are generated from fixed seeds, so every visit gives the same map. Delivery points are on the road and count down by distance; a drop adds time.
+The world is built in streamed chunks. Terrain, roads, trees, rocks, bushes and town props are generated from fixed seeds, so every visit gives the same map. The driver sits in the rickshaw, and pedestrians walk or stand in the village and the market. Customers wait at each delivery point under a floating marker. The characters are stylised low-poly models. Delivery points are on the road and count down by distance; a drop adds time.
 
 ## Running locally
 

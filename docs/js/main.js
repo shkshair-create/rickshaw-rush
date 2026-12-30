@@ -11,6 +11,7 @@ import { buildWorld, emitDust, updateDust, RACING_NAMES, CHECK_COUNT } from './w
 import { Vehicle } from './vehicle.js';
 import { Input } from './input.js';
 import { Sound } from './audio.js';
+import { makeDriver, PEOPLE_FILES, DRIVER_FILE } from './people.js';
 
 const NATURE = [
   'tree_default', 'tree_oak', 'tree_pineRoundA', 'tree_pineTallA', 'tree_fat', 'tree_pineSmallA',
@@ -69,7 +70,7 @@ composer.addPass(new OutputPass());
 
 // ---- Loading ----
 let loaded = 0;
-const TOTAL = 1 + 1 + NATURE.length + RACING_NAMES.length + 9; // hdr, rickshaw, nature, racing, texture maps
+const TOTAL = 1 + 1 + NATURE.length + RACING_NAMES.length + PEOPLE_FILES.length + 9; // hdr, rickshaw, nature, racing, texture maps
 const manager = new THREE.LoadingManager();
 function bumpProgress(label) {
   loaded++;
@@ -131,9 +132,14 @@ async function loadAll() {
   for (const name of RACING_NAMES) {
     racingGLTFs[name] = await loadGLB('assets/models/racing/' + name + '.gltf');
   }
+  const people = {};
+  for (const name of PEOPLE_FILES) {
+    people[name] = await loadGLB('assets/models/characters/' + name + '.glb');
+  }
   return {
     hdr,
     rickshaw,
+    people,
     tex: {
       grass: { map: grassMap, normal: grassNormal, rough: grassRough },
       asphalt: { map: asphMap, normal: asphNormal, rough: asphRough },
@@ -145,6 +151,7 @@ async function loadAll() {
 
 let world = null;
 let skyDome = null;
+let driver = null;
 const vehicle = new Vehicle();
 const carRoot = new THREE.Group();
 const carModel = new THREE.Group();
@@ -213,6 +220,9 @@ function setupWorld(assets) {
   });
   carModel.add(model);
   carModel.rotation.y = MODEL_YAW;
+  // The driver sits in the rickshaw (seat position tuned by eye)
+  driver = makeDriver(assets.people[DRIVER_FILE], carModel);
+  driver.inst.position.set(0, 0.55, -0.2);
   // Headlights (glow at dusk)
   for (const sx of [-0.55, 0.55]) {
     const h = new THREE.Mesh(headGeo, headMat);
@@ -533,6 +543,7 @@ function frame(stamp) {
     carModel.rotation.x = (boosting ? -0.03 : 0) * sp;
     const sun = window.__sun;
     if (sun) placeSun(sun, vehicle.x, vehicle.y, vehicle.z);
+    if (driver) driver.mixer.update(dt);
     world.update(t, dt, vehicle.x, vehicle.z);
     updateDust(world, dt);
     sound.setEngine(vehicle.speed / 34, input.gas ? 1 : 0);
@@ -580,6 +591,7 @@ loadAll()
     window.__rr = {
       startGame, input, vehicle, game, get state() { return state; }, world, toast, gl: renderer.info,
       setPaused: togglePause, checks: CHECK_COUNT, mainCount: MAIN_COUNT,
+      camera, carRoot, driver,
     };
   })
   .catch((err) => {

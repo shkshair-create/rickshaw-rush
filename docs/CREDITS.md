@@ -8,6 +8,7 @@ Rickshaw Rush uses only assets that are CC0 1.0 (public domain dedication) or pu
 |---|---|---|---|---|
 | Auto rickshaw | `docs/assets/models/rickshaw.glb` | Mint, free 3D model library: https://mint.gg/free-3d-models/auto-rickshaw | CC0 1.0 (per the Mint page, checked 2026-12-30) | Used as the player vehicle. |
 | Nature Kit 2.1 (trees, bushes, rocks, grass) | `docs/assets/models/nature/*.glb`, `docs/assets/models/nature/KENNEY_LICENSE.txt` | Kenney, Nature Kit 2.1: https://kenney.nl (also listed on OpenGameArt: https://opengameart.org/content/nature-kit) | CC0 1.0 (licence text in KENNEY_LICENSE.txt) | Used for roadside and village trees, bushes, rocks and grass. Leaf and grass colours are set in code (`docs/js/world.js`). |
+| Mini Characters 2.0 (driver, pedestrians, customers; stylised low-poly, not realistic) | `docs/assets/models/characters/*.glb`, `docs/assets/models/characters/Textures/colormap.png`, `docs/assets/models/characters/LICENSE-kenney.txt` | Kenney, Mini Characters: https://kenney.nl/assets/mini-characters | CC0 1.0 (licence text in LICENSE-kenney.txt) | Six character models. The driver uses the Kenney `drive` clip, pedestrians use `idle` and `walk`, customers use `idle`. Heights are scaled in code to about 1.7 m. |
 | Racing Kit 1.2 (market tents, flags, billboards, grandstand, lights) | `docs/assets/models/racing/*.gltf`, `*.bin`, `*.png`, `docs/assets/models/racing/KENNEY_LICENSE.txt` | Kenney, Racing Kit: https://kenney.nl/assets/racing-kit | CC0 1.0 (licence text in KENNEY_LICENSE.txt) | Used for the market town and roadside landmarks. Scaled in code to fixed heights. |
 
 ## Textures
@@ -40,4 +41,4 @@ Engine sound, coin, checkpoint and delivery sounds are generated live in the bro
 
 ## Not used
 
-Some packs were checked during asset selection but are not in the game yet: the Kenney Car Kit, Quaternius character packs and a Poly Haven/ambientCG rock set. Nothing from them ships with this project. Packs with non-commercial licences are excluded.
+Some packs were checked during asset selection but are not in the game yet: the Kenney Car Kit (traffic cars planned), KayKit Adventurers and Quaternius character packs, and a Poly Haven/ambientCG rock set. Nothing from them ships with this project. Packs with non-commercial licences are excluded.

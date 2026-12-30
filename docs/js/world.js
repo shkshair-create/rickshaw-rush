@@ -1,6 +1,7 @@
 // Scene content: streamed terrain chunks with roads, instanced props by region, village houses,
 // the town market (Kenney Racing Kit props), the lake, delivery stops, checkpoints, pads, coins, dust and the minimap.
 import * as THREE from 'three';
+import { buildPeople, updatePeople } from './people.js';
 import {
   ROAD_HALF, WATER_Y, LAKE, REGIONS, SUMMIT, TOWN, MAP_CX, MAP_CZ, MAP_HALF,
   MAIN_COUNT, net, groundY, nearest, at, loopIndexAt, regionAt, fbm, nextSample,
@@ -581,6 +582,7 @@ export function buildWorld(scene, assets) {
     stop.beam = beam;
     stop.ring = ring;
   });
+  world.people = buildPeople(scene, assets.people, world);
 
   // ---- Checkpoints (timed gates across the main loop) ----
   for (let k = 0; k < CHECK_COUNT; k++) {
@@ -786,6 +788,7 @@ export function buildWorld(scene, assets) {
       s.ring.material.opacity = 0.45 + 0.35 * Math.sin(t * 4 + s.k);
       s.ring.scale.setScalar(1 + 0.06 * Math.sin(t * 3));
     }
+    updatePeople(world.people, t, dt, carX, carZ);
     // At most two chunks are built per frame, so driving never stalls on loading.
     streamChunks(carX, carZ, 2);
   };
