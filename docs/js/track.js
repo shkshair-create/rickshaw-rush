@@ -17,7 +17,13 @@ export const REGIONS = {
   mountain: { x: 150, z: -950, r: 380, name: 'Pahad' },
   town: { x: 1080, z: -330, r: 250, name: 'Bazaar' },
   lake: { x: 430, z: 1000, r: 230, name: 'Jheel' },
+  tokyo: { x: 700, z: -560, r: 150, name: 'Neon Gali' }, // Tokyo-style dense district (see districts.js)
+  avenue: { x: -760, z: 600, r: 220, name: 'Avenue' }, // American-style boulevard with a bridge
 };
+// The two city districts sit on flat pads at the height of their centre.
+const CITY_KEYS = ['tokyo', 'avenue'];
+// Dry gorge under the avenue bridge: a ravine running north-south through the avenue's middle.
+export const GORGE = { x: -760, z: 600, deck: 2.5 };
 export const LAKE = { x: 430, z: 1000, r: 205 };
 export const SUMMIT = { x: 150, z: -1010 };
 export const TOWN = { x: 1080, z: -330, ring: 120 };
@@ -87,8 +93,18 @@ function gauss(x, z, cx, cz, s) {
   return Math.exp(-(dx * dx + dz * dz) / (2 * s * s));
 }
 
-// Terrain height before roads are cut in. Rolling land, a mountain in the north and a lake bowl in the south.
-export function baseHeight(x, z) {
+// Terrain height at the centre of a city district (cached; the pad is flat at this height).
+const padCache = {};
+function padHeight(k) {
+  if (padCache[k] === undefined) padCache[k] = terrainHeight(REGIONS[k].x, REGIONS[k].z);
+  return padCache[k];
+}
+export function cityPad(k) {
+  return padHeight(k);
+}
+
+// Height before the city pads and the gorge are cut in. Rolling land, a mountain in the north and a lake bowl in the south.
+function terrainHeight(x, z) {
   let h = 10 * (fbm(x / 240, z / 240, 3) - 0.5) + 3 * Math.sin(x / 170) * Math.cos(z / 210);
   const m = gauss(x, z, SUMMIT.x, SUMMIT.z, 190);
   h += 118 * m + 30 * (fbm(x / 70, z / 70, 11) - 0.5) * smooth01(0.05, 0.4, m);
@@ -101,6 +117,20 @@ export function baseHeight(x, z) {
   const bowl = smooth01(240, 175, dl);
   const bowlH = -4 - 1.5 * (1 - smooth01(0, LAKE.r, dl));
   h = h * (1 - bowl) + bowlH * bowl;
+  return h;
+}
+
+// Terrain height with the city pads flattened and the gorge carved in.
+export function baseHeight(x, z) {
+  let h = terrainHeight(x, z);
+  for (const k of CITY_KEYS) {
+    const c = REGIONS[k];
+    const w = 1 - smooth01(c.r * 0.8, c.r * 1.25, Math.hypot(x - c.x, z - c.z));
+    if (w > 0) h = h * (1 - w) + padHeight(k) * w;
+  }
+  const gz = Math.abs(z - GORGE.z);
+  const gx = Math.abs(x - GORGE.x);
+  if (gz < 70 && gx < 16) h -= 3.5 * (1 - smooth01(10, 16, gx)) * (1 - smooth01(40, 70, gz));
   return h;
 }
 
@@ -147,6 +177,10 @@ for (let i = 0; i < 8; i++) {
 }
 addRoad('town', 'ring', ring, true);
 addRoad('lake', 'branch', [[0, 589], [120, 650], [260, 710], [380, 770], [400, 800]], false);
+// City districts: a spur from the main loop into each one (appended, so earlier indices stay the same).
+addRoad('tokyo-spur', 'branch', [[527, -363], [580, -430], [590, -560], [700, -560], [830, -560]], false);
+addRoad('avenue', 'branch', [[-1000, 600], [-880, 600], [-760, 600], [-640, 600], [-540, 600]], false);
+addRoad('avenue-spur', 'branch', [[-485, 334], [-500, 470], [-540, 600]], false);
 
 export const MAIN_COUNT = roads[0].n; // samples on the main loop (indices 0..MAIN_COUNT-1)
 export const MAIN_LEN = roads[0].len;
@@ -202,6 +236,21 @@ for (let i = 0; i < NS; i++) {
   const deck = WATER_Y + 1.6;
   const w = 1 - smooth01(12, 30, rd);
   if (SY[i] < deck) SY[i] += (deck - SY[i]) * w;
+}
+// City streets are levelled to their pad, so the streets inside a district sit at the pad height.
+// On the avenue, the road rides on a deck over the gorge and ramps down on both sides of it.
+for (const k of CITY_KEYS) {
+  const c = REGIONS[k];
+  const pad = padHeight(k);
+  for (let i = 0; i < NS; i++) {
+    const w = 1 - smooth01(c.r * 0.85, c.r * 1.1, Math.hypot(sx[i] - c.x, sz[i] - c.z));
+    if (w <= 0) continue;
+    let target = pad;
+    if (k === 'avenue' && Math.abs(sz[i] - GORGE.z) < 60) {
+      target += GORGE.deck * (1 - smooth01(16, 40, Math.abs(sx[i] - GORGE.x)));
+    }
+    SY[i] = SY[i] * (1 - w) + target * w;
+  }
 }
 
 // Grid of sample indices so nearest() is cheap.

@@ -1,6 +1,6 @@
 # Rickshaw Rush
 
-A browser driving game. Drive an auto rickshaw across a fixed-seed open world of about 3 km by 3 km: a village, a forest, a mountain pass, a market town and a lake. Pick up parcels and drop them at the marked points before the 120-second timer runs out. Collect coins, drive through checkpoint gates and use boost pads on the way. The minimap shows the roads, the regions and the next target.
+A browser driving game. Drive an auto rickshaw across a fixed-seed open world of about 3 km by 3 km: a village, a forest, a mountain pass, a market town, a lake, a rain-wet neon back street (Neon Gali, Tokyo-inspired) and a wide Avenue with diners, yellow cabs and a bridge over a gorge. Pick up parcels and drop them at the marked points before the 120-second timer runs out. Collect coins, drive through checkpoint gates and use boost pads on the way. The minimap shows the roads, the regions and the next target.
 
 Play it at https://shkshair-create.github.io/rickshaw-rush/
 
@@ -26,12 +26,16 @@ Press E (phone: the Utaro / Baitho button) to get out of the rickshaw. Your char
 - Water station: beside the river, away from the village. A concrete pad, a water tank on legs with pipes to a pump house, and a tap stand. It is built in code, so it is simple boxes and cylinders.
 - Rough spots: the camera can clip into house walls when you stand very close to them, and ramps are not solid on foot.
 
+## Districts
+
+Neon Gali is a narrow street of neon signs, vending machines, a zebra crossing and tall blocks, with rain near the centre. It is hidden when you are far away. The Avenue is a wide boulevard with diners, street signs, hydrants, yellow cabs, a skyscraper cluster and a bridge over the gorge. For a quick look, the page can be opened with `?zone=tokyo` or `?zone=avenue` to start the car in that district.
+
 ## Long drive (tour)
 
 Press the "Lambi drive (tour)" button on the title or pause screen. In the tour there is no timer, no score and no deliveries, so you can drive around and enjoy the map. The top bar shows the distance driven (km) and the compass points to the next place you have not visited.
 
-- Six spots have a gold pole, a ring on the ground and a name tag: Jheel (the lake), Pani Tanki (water station), Station (railway), Bus Adda (bus station), Pahad (the mountain top) and Bazaar (the market town).
-- When the car or your character comes within about 25 m of a spot, a short guide note in Hinglish shows once. After all six, a note says you have seen everything, and you can keep driving.
+- Eight spots have a gold pole, a ring on the ground and a name tag: Jheel (the lake), Pani Tanki (water station), Station (railway), Bus Adda (bus station), Pahad (the mountain top), Bazaar (the market town), Neon Gali (the neon back street) and Avenue (the bridge over the gorge).
+- When the car or your character comes within about 25 m of a spot, a short guide note in Hinglish shows once. After all eight, a note says you have seen everything, and you can keep driving.
 - Traffic bumps in the tour cost no time or coins; they only shake the screen a little. Police chases and checkpoints are off in the tour.
 - Rough spots: the guide notes are short text, not spoken; the spots are marked only by a ring and a name tag; the Pahad spot is a long drive up the mountain road.
 

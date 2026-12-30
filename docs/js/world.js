@@ -409,6 +409,8 @@ float rwNoise(vec2 p) {
       if (Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r + 8) continue;
       const tc = Math.hypot(x - TOWN.x, z - TOWN.z);
       if (tc < TOWN.ring + 30) continue;
+      if (Math.hypot(x - REGIONS.tokyo.x, z - REGIONS.tokyo.z) < REGIONS.tokyo.r) continue; // Neon Gali has its own props
+      if (Math.hypot(x - REGIONS.avenue.x, z - REGIONS.avenue.z) < REGIONS.avenue.r) continue; // so does the Avenue
       let nearHouse = false;
       for (const h of houses) {
         if (Math.abs(h.x - x) < 9 && Math.abs(h.z - z) < 9) {
@@ -754,6 +756,8 @@ float rwNoise(vec2 p) {
   disk(REGIONS.village.x, REGIONS.village.z, REGIONS.village.r * 0.6, '#d9bf8c');
   disk(REGIONS.town.x, REGIONS.town.z, REGIONS.town.r * 0.7, '#cfb07a');
   disk(LAKE.x, LAKE.z, LAKE.r, '#4a8fb0');
+  disk(REGIONS.tokyo.x, REGIONS.tokyo.z, REGIONS.tokyo.r * 0.7, '#3b3f4f');
+  disk(REGIONS.avenue.x, REGIONS.avenue.z, REGIONS.avenue.r * 0.6, '#6f6a5e');
   mc.strokeStyle = '#3a3026';
   mc.lineCap = 'round';
   mc.lineJoin = 'round';

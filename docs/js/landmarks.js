@@ -1,8 +1,8 @@
-// Landmarks for the long-drive tour: a bus station, a water station, and six tour spots with a guide note each.
+// Landmarks for the long-drive tour: a bus station, a water station, and eight tour spots with a guide note each.
 // Everything is built in code (boxes, cylinders, canvas signs). The bus station and water station use the
 // same palette as the rest of the world. Spots are checked by distance on the ground (metres, x and z only).
 import * as THREE from 'three';
-import { groundY, nearest, at, SUMMIT, TOWN } from './track.js';
+import { groundY, nearest, at, SUMMIT, TOWN, REGIONS } from './track.js';
 import { buildVehicle, VEHICLE_BY_ID } from './vehicles.js';
 import { P as railPoint } from './railway.js';
 
@@ -133,7 +133,7 @@ function buildWaterStation(scene) {
   return g;
 }
 
-// Six spots on the map. Each one has a gold pole, a ring on the ground and a name tag.
+// Eight spots on the map. Each one has a gold pole, a ring on the ground and a name tag.
 function makeSpot(scene, name, x, z, guide) {
   const g = new THREE.Group();
   const base = groundY(x, z);
@@ -164,6 +164,8 @@ export function buildLandmarks(scene, vehGLTFs, glowTex) {
     makeSpot(scene, 'Bus Adda', BUS.x, BUS.z, 'Bus adda. Yahan bus ruk ti hai, shelter ke neeche baith sakte ho.'),
     makeSpot(scene, 'Pahad', SUMMIT.x, SUMMIT.z, 'Pahad ki choti. Neeche ki wadiyan aur raasta dekho.'),
     makeSpot(scene, 'Bazaar', TOWN.x, TOWN.z, 'Bazaar aa gaya. Dukanon aur roshniyon ka mela dekho.'),
+    makeSpot(scene, 'Neon Gali', REGIONS.tokyo.x, REGIONS.tokyo.z, 'Neon Gali aa gaya. Ye Tokyo se inspired ek sankri gali hai, jahan neon boards aur vending machines hain. Baarish mein roshni aur bhi chamakti hai.'),
+    makeSpot(scene, 'Avenue', REGIONS.avenue.x, REGIONS.avenue.z, 'Avenue aa gaya. Chaudi sadak, peele taxi, diners aur ye pul. Neeche gehri khai hai.'),
   ];
   let count = 0;
   return {

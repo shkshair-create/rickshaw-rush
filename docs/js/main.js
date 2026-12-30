@@ -19,6 +19,11 @@ import { buildTraffic, TRAFFIC_FILES, TOWN_DEFS } from './traffic.js';
 import { VEHICLES, VEHICLE_BY_ID, VEHICLE_FILES, buildVehicle, buildPolice } from './vehicles.js';
 import { buildRailway, P as railPoint } from './railway.js';
 import { buildLandmarks } from './landmarks.js';
+import { buildDistricts } from './districts.js';
+
+// QA aid: ?zone=tokyo or ?zone=avenue starts the car inside that district (see startGame).
+const DEBUG_ZONE = new URLSearchParams(location.search).get('zone');
+const ZONE_START = { tokyo: { x: 650, z: -560 }, avenue: { x: -880, z: 600 } };
 
 const NATURE = [
   'tree_default', 'tree_oak', 'tree_pineRoundA', 'tree_pineTallA', 'tree_fat', 'tree_pineSmallA',
@@ -226,6 +231,7 @@ async function loadAll() {
 
 let world = null;
 let traffic = null;
+let districts = null;
 let skyDome = null;
 let driver = null;
 let footRig = null; // the on-foot character (same model as the driver)
@@ -392,6 +398,8 @@ function setupWorld(assets) {
   railway = buildRailway(scene, assets);
   window.__world = world;
   traffic = buildTraffic(scene, assets.trafficGLTFs);
+  districts = buildDistricts(scene, { trafficGLTFs: assets.trafficGLTFs });
+  for (const o of districts.obstacles) world.decorObstacles.push(o); // on-foot characters bump into them
 }
 
 // ---- Wallet and upgrades (kept in localStorage between rounds) ----
@@ -806,6 +814,10 @@ function startGame(tour = false) {
   game.tour = !!tour; // long drive: no timer, no score pressure, guide notes at the spots
   game.tourDist = 0;
   if (landmarks) landmarks.reset();
+  if (DEBUG_ZONE && ZONE_START[DEBUG_ZONE]) {
+    const zs = ZONE_START[DEBUG_ZONE];
+    vehicle.reset(zs.x, zs.z, Math.PI / 2); // heading +x, along both district streets
+  }
   document.body.classList.toggle('tour', game.tour);
   togglePhoto(false);
   Object.assign(game, { chain: 0, chainT: 0, stunts: 0, jumps: 0, driftScore: 0, driftRun: 0, nears: 0, escapes: 0, mIdx: 0, stuntT: 0, stuntText: '' });
@@ -1901,6 +1913,7 @@ function frame(stamp) {
     }
     // Streaming follows the house while inside (the room itself is far away, in an empty pocket)
     world.update(t, dt, inside ? inside.house.x : fx, inside ? inside.house.z : fz);
+    if (districts) districts.tick(t, dt, fx, fz);
     if (railway) {
       if (railCool > 0) railCool -= dt;
       if (!onFoot && railway.riding) railway.stopRide();
@@ -2024,7 +2037,7 @@ loadAll()
       roomPoints: () => (inside ? inside.inter.points : null),
       footStep: (dt) => footStep(dt), // the real per-frame on-foot step, for the QA walk
       railway: () => railway, // train and station state, for the QA run
-      landmarks: () => landmarks, gameState: () => game, togglePhoto, toggleDusk, isDusk: () => duskOn, isPhoto: () => photoOn,
+      landmarks: () => landmarks, districts: () => districts, gameState: () => game, togglePhoto, toggleDusk, isDusk: () => duskOn, isPhoto: () => photoOn,
       sunLight: () => sunLight, lightNow: () => ({ sun: sunLight.intensity, hemi: hemiLight.intensity, env: scene.environmentIntensity, exp: renderer.toneMappingExposure }),
       setFootYaw: (v) => { footYaw = v; footDragT = 1e9; }, // hold the camera yaw still for the QA walk
       houses: () => (world.houses || []).filter((h) => h.kind === 'house').map((h) => ({ x: +h.x.toFixed(2), z: +h.z.toFixed(2), rot: h.rot, doorX: +h.doorX.toFixed(2), doorZ: +h.doorZ.toFixed(2) })),
