@@ -163,6 +163,50 @@ for (const def of vehicleList) {
   await page.screenshot({ path: join(outDir, 'veh-' + def.id + '.png') });
   report.checks.vehicles[def.id] = { ...info, moved: Math.round(Math.hypot(b.x - a.x, b.z - a.z) * 10) / 10, speed: b.speed, secs: b.secs, state: b.state };
 }
+// Step 2: jump off a ramp, drift round a bend, get chased by the police, check the mission list
+await page.evaluate(() => { __rr.selectVehicle('rickshaw'); __rr.startGame(); });
+report.checks.ramps = await page.evaluate(() => __rr.ramps.length);
+await page.evaluate(() => __rr.forceJump());
+let maxH = 0;
+let shotJump = false;
+const tJ = Date.now();
+while (Date.now() - tJ < 90000) {
+  await new Promise((r) => setTimeout(r, 300));
+  const h = await page.evaluate(() => __rr.air.h);
+  maxH = Math.max(maxH, h);
+  if (!shotJump && h > 0.5) {
+    shotJump = true;
+    await page.screenshot({ path: join(outDir, 'jump.png') });
+  }
+  if (maxH > 0.3 && h <= 0) break;
+}
+report.checks.jump = await page.evaluate((m) => ({ maxH: Math.round(m * 100) / 100, jumps: __rr.game.jumps, airOn: __rr.air.on, stunts: __rr.game.stunts, score: Math.floor(__rr.game.score) }), maxH);
+
+// Drift: hold Space and steer left at speed
+await page.evaluate(() => { __rr.selectVehicle('rickshaw'); __rr.startGame(); __rr.vehicle.speed = 0; __rr.vehicle.vx = Math.sin(__rr.vehicle.heading) * 16; __rr.vehicle.vz = Math.cos(__rr.vehicle.heading) * 16; });
+await page.keyboard.down('Space');
+await page.keyboard.down('ArrowLeft');
+let maxLat = 0;
+let driftOn = false;
+const tD = Date.now();
+while (Date.now() - tD < 40000) {
+  await new Promise((r) => setTimeout(r, 400));
+  const d = await page.evaluate(() => ({ lat: Math.abs(__rr.vehicle.lat), drifting: __rr.vehicle.drifting, pts: __rr.game.driftScore }));
+  maxLat = Math.max(maxLat, d.lat);
+  if (d.drifting) { driftOn = true; if (d.pts > 3) break; }
+}
+await page.screenshot({ path: join(outDir, 'drift.png') });
+await page.keyboard.up('ArrowLeft');
+await page.keyboard.up('Space');
+report.checks.drift = await page.evaluate((m, on) => ({ maxLat: Math.round(m * 10) / 10, drifting: on, driftScore: Math.round(__rr.game.driftScore) }), maxLat, driftOn);
+
+// Police chase: they appear behind, the chase text shows
+await page.evaluate(() => { __rr.selectVehicle('rickshaw'); __rr.startGame(); __rr.forceChase(); });
+await new Promise((r) => setTimeout(r, 1500));
+report.checks.chase = await page.evaluate(() => ({ on: __rr.chase.on, group: !!__rr.chase.x, hudShown: !document.getElementById('chase').classList.contains('hidden') }));
+await page.screenshot({ path: join(outDir, 'chase.png') });
+report.checks.missions = await page.evaluate(() => document.getElementById('missions').textContent.slice(0, 160));
+
 // Put the rickshaw back in place for the mobile check
 await page.evaluate(() => { __rr.selectVehicle('rickshaw'); __rr.startGame(); });
 await new Promise((r) => setTimeout(r, 800));

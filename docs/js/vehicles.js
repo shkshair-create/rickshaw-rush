@@ -11,7 +11,7 @@ export const VEHICLE_FILES = ['sedan-sports', 'suv-luxury', 'race-future', 'truc
 export const VEHICLES = [
   {
     id: 'rickshaw', name: 'Auto rickshaw', price: 0, kind: 'rickshaw', len: 2.8, wheelR: 0.3, camBack: 7.2, camUp: 3.1,
-    stats: { top: 22, boostTop: 34, accel: 8.5, boostAccel: 15, turn: 1.85, drain: 24, mass: 1.0 },
+    stats: { top: 25, boostTop: 38, accel: 8.5, boostAccel: 15, turn: 1.85, drain: 24, mass: 1.0 },
     desc: 'Halki gaadi. Gali mein aasaani se mudti hai.',
   },
   {

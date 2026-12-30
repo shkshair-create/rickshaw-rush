@@ -45,8 +45,8 @@
         <div id="shop-title"></div>
       </div>
       <div class="keys">
-        <span>Keyboard: Arrow keys ya WASD se chalao, Space se boost, R se restart</span>
-        <span>H se horn, P ya Esc se pause. Phone: neeche ke buttons se chalao, boost aur brake bhi wahin hain</span>
+        <span>Keyboard: Arrow keys ya WASD se chalao. Space ya Shift dabake rakho to drift (phisalna), B se nitro boost, R se restart</span>
+        <span>H se horn, P ya Esc se pause. Hawa mein ramp par up/down se flip karo, left/right se spin. Phone: neeche ke buttons se chalao, Drift, Boost aur Brake bhi wahin hain</span>
         <span>Gaadi chunne ke liye garage mein card dabao. Naye gaadi coins se khul jaate hain.</span>
       </div>
     </div>
@@ -79,6 +79,9 @@
     </div>
     <div id="msg" class="toast"></div>
     <div id="parcel" class="parcel"></div>
+    <div id="stunt" class="stunt"></div>
+    <div id="chase" class="chase hidden">Police peecha kar rahi hai</div>
+    <div id="missions" class="missions"></div>
     <canvas id="minimap" class="minimap" width="320" height="320" aria-label="Map"></canvas>
     <div class="compass">
       <div id="arrow" class="arrow">&#9650;</div>
@@ -102,6 +105,7 @@
     <div class="pad right">
       <button class="ctl horn" data-ctl="horn" aria-label="Horn">Horn</button>
       <button class="ctl brake" data-ctl="brake" aria-label="Brake">Brake</button>
+      <button class="ctl drift-btn" data-ctl="drift" aria-label="Drift">Drift</button>
       <button class="ctl boost-btn" data-ctl="boost" aria-label="Boost">Boost</button>
       <button class="ctl gas" data-ctl="gas" aria-label="Gas">Gas</button>
     </div>

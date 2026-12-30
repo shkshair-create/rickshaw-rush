@@ -6,14 +6,24 @@ Play it at https://shkshair-create.github.io/rickshaw-rush/
 
 ## Controls
 
-- Keyboard: Arrow keys or WASD to drive, Space for boost, H for horn, R to restart, P or Esc to pause, M to mute.
-- Phone: on-screen buttons at the bottom (left, right, gas, brake, boost, horn).
+- Keyboard: Arrow keys or WASD to drive, Space or Shift to drift (hold while turning to slide round corners), B for nitro boost, H for horn, R to restart, P or Esc to pause, M to mute.
+- In the air after a ramp: Up (gas) tips the nose up, Down (brake) tips it down, Left and Right roll the body. Flips and rolls score points.
+- Phone: on-screen buttons at the bottom (left, right, gas, brake, drift, boost, horn).
 
 ## Play rules
 
 - Parcels come in four kinds: normal, fragile (loses value on every bump), express (drop it within 50 seconds for a tip) and passenger (a fixed fare on drop, no parcel).
 - Traffic cars drive on the main loop, on both sides of the road. A touch costs 3 seconds and 10 coins, and shakes the screen.
 - Coins are kept in the browser (localStorage). Spend them in the garage on the title or game-over screen: speed, boost (longer and cheaper) and handling, up to level 3 each.
+
+## Stunts and missions
+
+- Drift: hold Space or Shift while turning. Sideways slide scores points and refills the boost meter.
+- Ramps: six orange kicker ramps sit along the main road. Hit one at speed to jump. A flip (a full turn of the nose) and a barrel roll each score points. Landing level gives a clean-landing bonus; landing on the nose or side breaks your chain.
+- Chain: stunts, drifts and close calls build a score multiplier (up to x5). It drops if you go too long without one.
+- Close calls: pass a traffic car closely without touching it for points and boost.
+- Police chase: after the first minute or so, a police car starts behind you. Get 120 metres ahead to lose it (coins and score). If it catches you, you lose time and coins. It gives up after 45 seconds.
+- Missions: a goal chain on the left of the screen (first delivery, a jump, a drift, two stunts, three close calls, a police escape, three deliveries). Each one pays coins.
 
 ## Vehicles
 

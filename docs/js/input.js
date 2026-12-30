@@ -4,13 +4,14 @@ const KEY_MAP = {
   right: ['ArrowRight', 'KeyD'],
   gas: ['ArrowUp', 'KeyW'],
   brake: ['ArrowDown', 'KeyS'],
-  boost: ['Space', 'ShiftLeft', 'ShiftRight'],
+  boost: ['KeyB'],
+  drift: ['Space', 'ShiftLeft', 'ShiftRight'], // hold to slide round corners (handbrake)
 };
 
 export class Input {
   constructor() {
     this.keys = new Set();
-    this.touch = { left: false, right: false, gas: false, brake: false, boost: false };
+    this.touch = { left: false, right: false, gas: false, brake: false, boost: false, drift: false };
     this.onAction = null; // called with 'restart' | 'mute' | 'pause'
     window.addEventListener('keydown', (e) => {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
@@ -67,5 +68,8 @@ export class Input {
   }
   get boost() {
     return this.held('boost');
+  }
+  get drift() {
+    return this.held('drift');
   }
 }

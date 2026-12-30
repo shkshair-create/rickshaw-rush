@@ -6,14 +6,14 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { nearest, groundY, at, regionAt, MAIN_COUNT } from './track.js';
+import { nearest, groundY, at, regionAt, MAIN_COUNT, ROAD_HALF } from './track.js';
 import { buildWorld, emitDust, updateDust, RACING_NAMES, CHECK_COUNT } from './world.js';
 import { Vehicle } from './vehicle.js';
 import { Input } from './input.js';
 import { Sound } from './audio.js';
 import { makeDriver, PEOPLE_FILES, DRIVER_FILE } from './people.js';
 import { buildTraffic, TRAFFIC_FILES } from './traffic.js';
-import { VEHICLES, VEHICLE_BY_ID, VEHICLE_FILES, buildVehicle } from './vehicles.js';
+import { VEHICLES, VEHICLE_BY_ID, VEHICLE_FILES, buildVehicle, buildPolice } from './vehicles.js';
 
 const NATURE = [
   'tree_default', 'tree_oak', 'tree_pineRoundA', 'tree_pineTallA', 'tree_fat', 'tree_pineSmallA',
@@ -36,6 +36,28 @@ const EXPRESS_TIME = 50; // seconds to deliver an express parcel after pickup
 const EXPRESS_TIP = 120; // score for an on-time express delivery
 const EXPRESS_WALLET = 20;
 const PARCEL_VALUE = { normal: 150, fragile: 220, express: 150, passenger: 130 };
+const RAMP_COUNT = 6; // kicker ramps spread along the main loop
+const RAMP_MIN_SPEED = 9; // m/s needed to leave a ramp
+const AIR_G = 12; // gravity used for jumps (a bit floaty, so flips are readable)
+const SPIN_RATE = 5.5; // rad/s of flip (nose up/down) or roll in the air
+const NEAR_MIN = 2.6; // metres: closer than this is a crash, not a near miss
+const NEAR_MAX = 4.4; // metres: a car passing this close, without touching, scores a close call
+const CHASE_START = 40; // seconds into a round before the police can come
+const CHASE_CATCH = 5.5; // metres: the police catch you
+const CHASE_ESCAPE = 120; // metres: far enough ahead to lose them
+const CHASE_GIVE_UP = 45; // seconds before the police give up
+const TAU = Math.PI * 2;
+const AIR_INPUT = { steer: 0, gas: false, brake: false, boost: false, drift: false }; // no steering or throttle in the air
+const CHASE_GAP = 45; // seconds between two chases
+const MISSIONS = [
+  { text: 'Pehla parcel deliver karo', done: (g) => g.deliveries >= 1, reward: 40 },
+  { text: 'Ramp se hawa mein udo', done: (g) => g.jumps >= 1, reward: 40 },
+  { text: 'Drift karke 400 points banao', done: (g) => g.driftScore >= 400, reward: 60 },
+  { text: '2 stunt karo (flip ya spin)', done: (g) => g.stunts >= 2, reward: 60 },
+  { text: 'Gaadiyon ke bahut paas se 3 baar nikalo', done: (g) => g.nears >= 3, reward: 80 },
+  { text: 'Police se bach ke niklo', done: (g) => g.escapes >= 1, reward: 100 },
+  { text: '3 parcels deliver karo', done: (g) => g.deliveries >= 3, reward: 100 },
+];
 const UPG_MAX = 3;
 const UPG = {
   speed: { name: 'Speed', base: 30 },
@@ -55,6 +77,7 @@ const ui = {
   speed: $('speedlines'), touch: $('touch'), canvasWrap: $('scene'), mute: $('mute-btn'),
   minimap: $('minimap'), flash: $('flash'), shopTitle: $('shop-title'), shopOver: $('shop-over'),
   vehTitle: $('veh-title'), vehPause: $('veh-pause'), vehOver: $('veh-over'),
+  stunt: $('stunt'), chase: $('chase'), missions: $('missions'),
 };
 const mmCtx = ui.minimap.getContext('2d');
 
@@ -534,7 +557,42 @@ const game = {
   checksGot: 0,
   dustT: 0,
   elapsed: 0,
+  chain: 0, // stunts and drifts in a row, for the score multiplier
+  chainT: 0, // seconds left before the chain breaks
+  stunts: 0,
+  jumps: 0,
+  driftScore: 0,
+  driftRun: 0,
+  nears: 0,
+  escapes: 0,
+  mIdx: 0, // current mission in MISSIONS
+  stuntT: 0,
+  stuntText: '',
 };
+function mult() {
+  return Math.min(5, 1 + game.chain * 0.5);
+}
+// Stunt text on the HUD (flips, landings, close calls)
+function showStunt(text, big = false) {
+  game.stuntText = text;
+  game.stuntT = 1.8;
+  ui.stunt.textContent = text;
+  ui.stunt.classList.toggle('big', big);
+}
+function addStuntPoints(text, pts) {
+  game.stunts++;
+  game.chain++;
+  game.chainT = 5;
+  const got = Math.round(pts * mult());
+  game.score += got;
+  showStunt(text + ' +' + got + (mult() > 1 ? '  x' + mult().toFixed(1) : ''), true);
+  sound.blip(640, 980, 0.18, 0.14);
+}
+// Jumps and police chase state
+const air = { on: false, h: 0, vy: 0, pitch: 0, roll: 0, pAcc: 0, rAcc: 0, t: 0, ramp: -1, cool: 0 };
+const chase = { on: false, x: 0, z: 0, t: 0, nextAt: CHASE_START };
+let ramps = null; // [{x, z, heading, y, cool}]
+let policeCar = null;
 let best = Number(localStorage.getItem('rr-best') || 0);
 
 function toast(text, secs = 2.2) {
@@ -560,6 +618,17 @@ function startGame() {
   game.coinsGot = 0;
   game.checksGot = 0;
   game.elapsed = 0;
+  Object.assign(game, { chain: 0, chainT: 0, stunts: 0, jumps: 0, driftScore: 0, driftRun: 0, nears: 0, escapes: 0, mIdx: 0, stuntT: 0, stuntText: '' });
+  ui.stunt.textContent = '';
+  renderMissions();
+  resetAir();
+  resetChase();
+  chase.nextAt = CHASE_START;
+  if (!ramps) ramps = buildRamps();
+  if (!policeCar && vehGLTFs) {
+    policeCar = buildPolice(vehGLTFs, glowTex);
+    scene.add(policeCar.group);
+  }
   game.prevI = start.i;
   crashCool = 0;
   shake = 0;
@@ -576,6 +645,8 @@ function startGame() {
 
 function gameOver() {
   state = 'over';
+  resetChase();
+  resetAir();
   const newBest = game.score > best;
   if (newBest) {
     best = game.score;
@@ -667,12 +738,215 @@ function parcelLabel() {
 
 // ---- Per-frame game logic ----
 const tmpPos = new THREE.Vector3();
+// ---- Stunts: ramps, flips, landings ----
+function buildRamps() {
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffb13b, roughness: 0.55, metalness: 0.05 });
+  const out = [];
+  for (let k = 1; k <= RAMP_COUNT; k++) {
+    const p = at(Math.floor((MAIN_COUNT * k) / (RAMP_COUNT + 1)));
+    // Wedge profile in the x-y plane, extruded across the road, then turned to face forward (+z)
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0);
+    shape.lineTo(5, 1.3);
+    shape.lineTo(5, 0);
+    shape.closePath();
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: ROAD_HALF * 2, bevelEnabled: false });
+    geo.translate(0, 0, -ROAD_HALF);
+    geo.rotateY(-Math.PI / 2);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    const g = new THREE.Group();
+    g.add(mesh);
+    g.position.set(p.x, p.y, p.z);
+    g.rotation.y = p.heading;
+    scene.add(g);
+    out.push({ x: p.x, z: p.z, heading: p.heading, cool: 0 });
+  }
+  return out;
+}
+function resetAir() {
+  Object.assign(air, { on: false, h: 0, vy: 0, pitch: 0, roll: 0, pAcc: 0, rAcc: 0, t: 0, ramp: -1 });
+}
+function startAir(speed, k) {
+  Object.assign(air, { on: true, h: 0.02, vy: 4 + speed * 0.22, pitch: 0, roll: 0, pAcc: 0, rAcc: 0, t: 0, ramp: k });
+  game.jumps++;
+  sound.blip(260, 620, 0.3, 0.14);
+}
+function checkRamps(dt) {
+  if (!ramps) return;
+  for (const r of ramps) r.cool = Math.max(0, r.cool - dt);
+  if (air.on || vehicle.speed < RAMP_MIN_SPEED || vehicle.fwd < 0) return;
+  for (let k = 0; k < ramps.length; k++) {
+    const r = ramps[k];
+    if (r.cool > 0) continue;
+    const dx = vehicle.x - r.x;
+    const dz = vehicle.z - r.z;
+    const sh = Math.sin(r.heading);
+    const ch = Math.cos(r.heading);
+    const along = dx * sh + dz * ch;
+    const side = dx * ch - dz * sh;
+    if (along < -1.5 || along > 2.5 || Math.abs(side) > ROAD_HALF) continue;
+    if (Math.cos(vehicle.heading - r.heading) < 0.6) continue;
+    r.cool = 4;
+    startAir(vehicle.speed, k);
+    return;
+  }
+}
+function updateAir(dt) {
+  if (!air.on) return;
+  air.t += dt;
+  const pd = (input.gas ? SPIN_RATE : input.brake ? -SPIN_RATE : 0) * dt; // gas = nose up, brake = nose down
+  air.pitch += pd;
+  air.pAcc += Math.abs(pd);
+  if (air.pAcc >= TAU) {
+    air.pAcc -= TAU;
+    addStuntPoints('Flip!', 250);
+  }
+  const rd = input.steer * SPIN_RATE * dt;
+  air.roll += rd;
+  air.rAcc += Math.abs(rd);
+  if (air.rAcc >= TAU) {
+    air.rAcc -= TAU;
+    addStuntPoints('Barrel roll!', 180);
+  }
+  air.vy -= AIR_G * dt;
+  air.h += air.vy * dt;
+  if (air.h <= 0) landAir();
+}
+function landAir() {
+  const wrap = (a) => ((((a + Math.PI) % TAU) + TAU) % TAU) - Math.PI;
+  const level = Math.abs(wrap(air.pitch)) < 0.5 && Math.abs(wrap(air.roll)) < 0.6;
+  if (level) {
+    addStuntPoints('Clean landing', Math.round(100 + air.t * 60));
+  } else {
+    // Landing on the nose or on the side: lose speed and the chain
+    vehicle.fwd *= 0.55;
+    vehicle.vx *= 0.55;
+    vehicle.vz *= 0.55;
+    game.chain = 0;
+    game.chainT = 0;
+    showStunt('Bad landing, chain toota');
+  }
+  resetAir();
+}
+function renderMissions() {
+  const i = game.mIdx;
+  const parts = [];
+  if (i > 0) parts.push('<div class="done">' + MISSIONS[i - 1].text + '</div>');
+  if (i < MISSIONS.length) {
+    parts.push('<div><b>Goal:</b> ' + MISSIONS[i].text + ' (' + MISSIONS[i].reward + ' coins)</div>');
+    if (i + 1 < MISSIONS.length) parts.push('<div style="opacity:.7">Agla: ' + MISSIONS[i + 1].text + '</div>');
+  } else {
+    parts.push('<div><b>Sab missions poore ho gaye!</b></div>');
+  }
+  ui.missions.innerHTML = parts.join(''); // text comes only from the MISSIONS list above
+}
+function checkMissions() {
+  let changed = false;
+  while (game.mIdx < MISSIONS.length && MISSIONS[game.mIdx].done(game)) {
+    const m = MISSIONS[game.mIdx];
+    game.mIdx++;
+    changed = true;
+    addWallet(m.reward);
+    toast('Mission poora: ' + m.text + '. +' + m.reward + ' coins', 2.6);
+    sound.checkpoint();
+  }
+  if (changed) renderMissions();
+}
+
+// ---- Police chase: the police car follows you; get far enough away to lose it ----
+function resetChase() {
+  chase.on = false;
+  chase.t = 0;
+  if (policeCar) policeCar.group.visible = false;
+  ui.chase.classList.add('hidden');
+}
+function startChase() {
+  const h = vehicle.heading;
+  chase.on = true;
+  chase.t = 0;
+  chase.x = vehicle.x - Math.sin(h) * 34;
+  chase.z = vehicle.z - Math.cos(h) * 34;
+  policeCar.group.visible = true;
+  ui.chase.classList.remove('hidden');
+  toast('Police peecha kar rahi hai! ' + CHASE_ESCAPE + ' meter door jao, to chhoot jaoge', 3.2);
+  sound.blip(420, 760, 0.5, 0.2);
+}
+function endChase() {
+  chase.on = false;
+  chase.nextAt = game.elapsed + CHASE_GAP;
+  policeCar.group.visible = false;
+  ui.chase.classList.add('hidden');
+}
+function updateChase(dt) {
+  chase.t += dt;
+  const dx = vehicle.x - chase.x;
+  const dz = vehicle.z - chase.z;
+  const d = Math.hypot(dx, dz);
+  const sp = Math.min(30, Math.max(10, vehicle.speed * 0.85 + 1));
+  if (d > 0.01) {
+    chase.x += (dx / d) * sp * dt;
+    chase.z += (dz / d) * sp * dt;
+  }
+  const g = policeCar.group;
+  g.position.set(chase.x, groundY(chase.x, chase.z) + 0.02, chase.z);
+  g.rotation.y = Math.atan2(dx, dz);
+  const flash = Math.floor(chase.t * 5) % 2 === 0; // siren bars alternate
+  policeCar.redMat.color.setRGB(flash ? 3 : 0.4, 0.2, 0.2);
+  policeCar.blueMat.color.setRGB(flash ? 0.2 : 0.4, 0.5, flash ? 3 : 0.4);
+  for (const w of policeCar.wheels) w.spin.rotation.x += (sp * dt) / 0.32;
+  if (d < CHASE_CATCH) {
+    game.time -= 4;
+    addWallet(-15);
+    shake = 0.9;
+    hitFlash = 1;
+    sound.crash();
+    toast('Police ne pakad liya! -4 second, -15 coins', 2.4);
+    vehicle.bump(chase.x, chase.z, 1);
+    endChase();
+  } else if (d > CHASE_ESCAPE) {
+    game.escapes++;
+    addWallet(40);
+    game.score += Math.round(300 * mult());
+    toast('Police chhoot gayi! +40 coins', 2.4);
+    sound.deliver();
+    endChase();
+  } else if (chase.t > CHASE_GIVE_UP) {
+    toast('Police ne peecha chhod diya', 2);
+    endChase();
+  }
+}
+
 function playStep(dt) {
   const info = nearest(vehicle.x, vehicle.z);
   const onRoad = info.i >= 0 && info.d < 4.2;
   const boostOk = game.boost > 0;
-  const boosting = vehicle.update(dt, input, onRoad, boostOk);
+  checkRamps(dt);
+  const boosting = vehicle.update(dt, air.on ? AIR_INPUT : input, onRoad, boostOk && !air.on);
+  updateAir(dt);
   if (boosting) game.boost = Math.max(0, game.boost - vehicle.stats.drain * dt);
+
+  // Drift: holding Shift or Space slides the rickshaw and fills the boost meter
+  if (vehicle.drifting && !air.on) {
+    if (game.driftRun === 0) {
+      game.chain++;
+      sound.blip(330, 420, 0.1, 0.05);
+    }
+    const pts = vehicle.speed * Math.abs(vehicle.lat) * dt * 1.2;
+    game.driftRun += pts;
+    game.driftScore += pts;
+    game.score += pts * mult();
+    game.boost = Math.min(100, game.boost + 14 * dt);
+    game.chainT = Math.max(game.chainT, 2);
+  } else if (game.driftRun > 0) {
+    if (game.driftRun >= 50) showStunt('Drift +' + Math.round(game.driftRun), game.driftRun >= 200);
+    game.driftRun = 0;
+  }
+  if (game.chainT > 0) {
+    game.chainT -= dt;
+    if (game.chainT <= 0) game.chain = 0;
+  }
 
   game.time -= dt;
   game.elapsed += dt;
@@ -713,6 +987,22 @@ function playStep(dt) {
       toast('Takkar! -' + lostTxt + ' second, -' + coins + ' coins', 1.8);
     }
   }
+
+  // Near misses: a car passes close without touching it
+  for (const c of traffic.list) {
+    c.nearCool = Math.max(0, (c.nearCool || 0) - dt);
+    if (c.nearCool > 0 || air.on || vehicle.speed < 8) continue;
+    const nd = Math.hypot(c.x - vehicle.x, c.z - vehicle.z);
+    if (nd > NEAR_MIN && nd < NEAR_MAX) {
+      c.nearCool = 2.5;
+      game.nears++;
+      game.boost = Math.min(100, game.boost + 6);
+      addStuntPoints('Close call!', 40);
+    }
+  }
+  // Police: they come after a while in a round, if there is still time left
+  if (!chase.on && !air.on && policeCar && game.elapsed > chase.nextAt && game.time > 25) startChase();
+  if (chase.on) updateChase(dt);
 
   // Coins
   for (const c of world.coins) {
@@ -800,6 +1090,7 @@ function playStep(dt) {
     toast('Express late ho gaya, tip nahi milega', 2.4);
   }
   game.score += vehicle.speed * dt * 0.02;
+  checkMissions();
 
   // Dust from the back wheels on dirt or road when moving fast enough
   game.dustT -= dt;
@@ -840,6 +1131,13 @@ function updateHUD(dt, boosting) {
   if (msgTimer > 0) {
     msgTimer -= dt;
     if (msgTimer <= 0) ui.msg.classList.remove('show');
+  }
+  if (vehicle.drifting && !air.on) {
+    ui.stunt.textContent = 'Drift +' + Math.round(game.driftRun);
+    ui.stunt.classList.remove('big');
+  } else if (game.stuntT > 0) {
+    game.stuntT -= dt;
+    if (game.stuntT <= 0) ui.stunt.textContent = '';
   }
   const sp = Math.min(1, Math.max(0, (vehicle.speed - 16) / 18));
   ui.speed.style.opacity = (sp * (boosting ? 1 : 0.45)).toFixed(2);
@@ -927,13 +1225,16 @@ function frame(stamp) {
   }
   if (state !== 'loading') {
     const g = groundY(vehicle.x, vehicle.z);
-    vehicle.y = g + 0.02;
+    vehicle.y = g + 0.02 + air.h;
     carRoot.position.set(vehicle.x, vehicle.y, vehicle.z);
     carRoot.rotation.y = vehicle.heading;
     const sp = Math.min(1, vehicle.speed / 14);
     carModel.position.y = Math.sin(t * 16) * 0.012 * sp;
     carModel.rotation.z = -vehicle.steerAmt * 0.05 * sp;
-    carModel.rotation.x = (boosting ? -0.03 : 0) * sp;
+    carModel.rotation.x = air.on ? -air.pitch : (boosting ? -0.03 : 0) * sp;
+    carModel.rotation.z += air.on ? air.roll : 0;
+    // A drift slides the body a little sideways relative to the road
+    carModel.rotation.y = state === 'play' && !air.on ? -Math.max(-0.5, Math.min(0.5, Math.atan2(vehicle.lat, Math.max(1, vehicle.fwd)) * 0.6)) : 0;
     // Wheels roll with the speed and the front pair steers
     if (curBuilt && curBuilt.wheels.length) {
       wheelRoll += (vehicle.fwd * dt) / curDef.wheelR;
@@ -1011,6 +1312,8 @@ loadAll()
       frame(n);
     });
     window.__rr = {
+      get ramps() { return ramps; }, air, chase, mult, forceChase: () => { if (state === 'play' && policeCar) startChase(); },
+      forceJump: () => { if (state === 'play') startAir(Math.max(vehicle.speed, 12), 0); },
       startGame, input, vehicle, game, get state() { return state; }, world, traffic, toast, gl: renderer.info,
       setPaused: togglePause, checks: CHECK_COUNT, mainCount: MAIN_COUNT,
       camera, carRoot, driver, sound, buyUpg, addWallet, snap: snapCamera,

@@ -9,6 +9,7 @@ export class Vehicle {
     this.fwd = 0; // forward speed, m/s (negative = reversing)
     this.lat = 0; // sideways speed, m/s
     this.steerAmt = 0; // -1..1 for body roll
+    this.drifting = false;
     // Tuning, changed by the upgrades in main.js
     this.stats = { top: 22, boostTop: 34, accel: 8.5, boostAccel: 15, turn: 1.85, drain: 24 };
   }
@@ -65,13 +66,19 @@ export class Vehicle {
     }
     if (!onRoad) fwd *= Math.exp(-0.5 * dt);
 
-    // Grip: sideways speed bleeds off quickly on road, slowly on dirt (drift feel)
-    lat *= Math.exp(-(onRoad ? 7 : 2.6) * dt);
+    // Grip: sideways speed bleeds off quickly on road, slowly on dirt (drift feel).
+    // Holding the drift key (handbrake) cuts the grip so the rickshaw slides round corners.
+    const sliding = input.drift && this.speed > 6;
+    const grip = sliding ? 2.2 : onRoad ? 7 : 2.6;
+    lat *= Math.exp(-grip * dt);
+    this.drifting = sliding && Math.abs(lat) > 2;
 
     // Steering works best when moving; reversing flips it like a real vehicle
     const speedFactor = Math.min(1, Math.abs(fwd) / 5);
     const dir = fwd >= -0.2 ? 1 : -1;
-    const turn = input.steer * st.turn * speedFactor * dir;
+    const turn = input.steer * st.turn * speedFactor * dir * (sliding ? 1.35 : 1);
+    // While sliding, the body turns faster than the velocity follows, so sideways speed builds up
+    if (sliding) lat -= fwd * turn * 0.35 * dt;
     this.heading += turn * dt;
     this.steerAmt += (input.steer - this.steerAmt) * Math.min(1, dt * 8);
 
