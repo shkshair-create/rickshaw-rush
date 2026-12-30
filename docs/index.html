@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <link rel="icon" href="data:," />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#1b1410" />
+  <meta name="description" content="Rickshaw Rush: deliver parcels in an auto rickshaw through hills and villages. Runs in the browser, works on phones." />
+  <title>Rickshaw Rush</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three/build/three.module.js",
+      "three/addons/": "./vendor/three/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="scene"></div>
+  <div id="vignette"></div>
+  <div id="speedlines"></div>
+
+  <!-- Loading -->
+  <div id="loader" class="overlay">
+    <div class="card loader-card">
+      <div class="brand">Rickshaw Rush</div>
+      <div id="load-text">Gaadi taiyaar ho rahi hai...</div>
+      <div class="bar"><div id="bar"></div></div>
+    </div>
+  </div>
+
+  <!-- Title -->
+  <div id="title" class="overlay hidden">
+    <div class="card title-card">
+      <div class="brand big">Rickshaw Rush</div>
+      <p class="tag">Pahadon aur gaaon ke raaste se parcel pahunchao. Samay khatam hone se pehle.</p>
+      <button id="start-btn" class="btn primary">Shuru karo</button>
+      <div class="keys">
+        <span>Keyboard: Arrow keys ya WASD se chalao, Space se boost, R se restart</span>
+        <span>Phone: neeche ke buttons se chalao, boost aur brake bhi wahin hain</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud" class="hud hidden">
+    <div class="hud-top">
+      <div class="stat">
+        <div class="label">Samay</div>
+        <div id="hud-time" class="value big">90</div>
+      </div>
+      <div class="stat">
+        <div class="label">Score</div>
+        <div id="hud-score" class="value">0</div>
+      </div>
+      <div class="stat">
+        <div class="label">Best</div>
+        <div id="hud-best" class="value">0</div>
+      </div>
+      <div class="stat">
+        <div class="label">Deliveries</div>
+        <div id="hud-deliv" class="value">0</div>
+      </div>
+      <button id="mute-btn" class="mini">Sound on</button>
+    </div>
+    <div id="msg" class="toast"></div>
+    <div class="compass">
+      <div id="arrow" class="arrow">&#9650;</div>
+      <div class="compass-text">
+        <div id="target-label" class="label">Pickup point</div>
+        <div id="arrow-dist" class="value small">0 m</div>
+      </div>
+    </div>
+    <div class="boost-wrap">
+      <div class="label">Boost</div>
+      <div class="boost"><div id="boost-fill"></div></div>
+    </div>
+  </div>
+
+  <!-- Touch controls -->
+  <div id="touch" class="touch hidden">
+    <div class="pad left">
+      <button class="ctl" data-ctl="left" aria-label="Left">&#9664;</button>
+      <button class="ctl" data-ctl="right" aria-label="Right">&#9654;</button>
+    </div>
+    <div class="pad right">
+      <button class="ctl brake" data-ctl="brake" aria-label="Brake">Brake</button>
+      <button class="ctl boost-btn" data-ctl="boost" aria-label="Boost">Boost</button>
+      <button class="ctl gas" data-ctl="gas" aria-label="Gas">Gas</button>
+    </div>
+  </div>
+
+  <!-- Pause -->
+  <div id="pause" class="overlay hidden">
+    <div class="card">
+      <div class="brand">Pause</div>
+      <button id="resume-btn" class="btn primary">Chalu karo</button>
+      <button id="restart-btn" class="btn">Restart</button>
+    </div>
+  </div>
+
+  <!-- Round over -->
+  <div id="over" class="overlay hidden">
+    <div class="card">
+      <div class="brand">Time khatam</div>
+      <div class="result">
+        <div><div class="label">Score</div><div id="over-score" class="value big">0</div></div>
+        <div><div class="label">Best</div><div id="over-best" class="value">0</div></div>
+        <div><div class="label">Deliveries</div><div id="over-deliv" class="value">0</div></div>
+      </div>
+      <p id="over-note" class="tag"></p>
+      <button id="again-btn" class="btn primary">Phir se khelo</button>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

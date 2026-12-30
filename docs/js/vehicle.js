@@ -1,0 +1,79 @@
+// Arcade rickshaw physics: throttle, brake, steering with grip, off-road drag, boost.
+export class Vehicle {
+  constructor() {
+    this.x = 0;
+    this.z = 0;
+    this.heading = 0;
+    this.vx = 0;
+    this.vz = 0;
+    this.fwd = 0; // forward speed, m/s (negative = reversing)
+    this.lat = 0; // sideways speed, m/s
+    this.steerAmt = 0; // -1..1 for body roll
+  }
+
+  reset(x, z, heading) {
+    this.x = x;
+    this.z = z;
+    this.heading = heading;
+    this.vx = 0;
+    this.vz = 0;
+    this.fwd = 0;
+    this.lat = 0;
+    this.steerAmt = 0;
+  }
+
+  // input: {steer(-1..1, +1 = left), gas, brake, boost}; onRoad: bool; boostOk: bool
+  update(dt, input, onRoad, boostOk) {
+    const h = this.heading;
+    const fx = Math.sin(h);
+    const fz = Math.cos(h);
+    const rx = Math.cos(h);
+    const rz = -Math.sin(h);
+    let fwd = this.vx * fx + this.vz * fz;
+    let lat = this.vx * rx + this.vz * rz;
+
+    const boosting = input.boost && input.gas && boostOk;
+    const maxF = (boosting ? 34 : 22) * (onRoad ? 1 : 0.62);
+    const accel = boosting ? 15 : 8.5;
+
+    if (input.gas && fwd < maxF) {
+      fwd += accel * dt * (1 - Math.max(0, fwd) / (maxF + 4));
+    }
+    if (input.brake) {
+      if (fwd > 0.5) fwd -= 18 * dt;
+      else fwd = Math.max(-7, fwd - 6 * dt);
+    }
+    if (!input.gas && !input.brake) {
+      fwd *= Math.exp(-0.22 * dt);
+    }
+    if (!onRoad) fwd *= Math.exp(-0.5 * dt);
+
+    // Grip: sideways speed bleeds off quickly on road, slowly on dirt (drift feel)
+    lat *= Math.exp(-(onRoad ? 7 : 2.6) * dt);
+
+    // Steering works best when moving; reversing flips it like a real vehicle
+    const speedFactor = Math.min(1, Math.abs(fwd) / 5);
+    const dir = fwd >= -0.2 ? 1 : -1;
+    const turn = input.steer * 1.85 * speedFactor * dir;
+    this.heading += turn * dt;
+    this.steerAmt += (input.steer - this.steerAmt) * Math.min(1, dt * 8);
+
+    // Recompose velocity in the new heading frame
+    const nfx = Math.sin(this.heading);
+    const nfz = Math.cos(this.heading);
+    const nrx = Math.cos(this.heading);
+    const nrz = -Math.sin(this.heading);
+    this.vx = nfx * fwd + nrx * lat;
+    this.vz = nfz * fwd + nrz * lat;
+    this.fwd = fwd;
+    this.lat = lat;
+
+    this.x += this.vx * dt;
+    this.z += this.vz * dt;
+    return boosting;
+  }
+
+  get speed() {
+    return Math.hypot(this.vx, this.vz);
+  }
+}
