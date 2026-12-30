@@ -138,6 +138,60 @@ export function buildWorld(scene, assets) {
     vertexColors: true,
     roughness: 1,
   });
+  // Splat blend: grass base, mud patches (noise and lake shore), and bare rock on steep slopes.
+  // Done in the shader so one draw call per chunk still works and no extra geometry is needed.
+  terrainMat.customProgramCacheKey = () => 'rr-terrain-splat-1';
+  terrainMat.onBeforeCompile = (shader) => {
+    shader.uniforms.mudMap = { value: tex.mud.map };
+    shader.uniforms.rockMap = { value: tex.asphalt.map };
+    shader.uniforms.lakeC = { value: new THREE.Vector3(LAKE.x, LAKE.r, LAKE.z) };
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying vec3 vWPos;\nvarying float vWNy;'
+      )
+      .replace(
+        '#include <worldpos_vertex>',
+        '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWNy = normalize(mat3(modelMatrix) * normal).y;'
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vWPos;
+varying float vWNy;
+uniform sampler2D mudMap;
+uniform sampler2D rockMap;
+uniform vec3 lakeC;
+float rrHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float rrNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = rrHash(i);
+  float b = rrHash(i + vec2(1.0, 0.0));
+  float c = rrHash(i + vec2(0.0, 1.0));
+  float d = rrHash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}`
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#ifdef USE_MAP
+  vec4 rrGrass = texture2D(map, vMapUv);
+  vec4 rrMud = texture2D(mudMap, vWPos.xz / 9.0);
+  vec4 rrRock = texture2D(rockMap, vWPos.xz / 6.0);
+  float rrMudN = rrNoise(vWPos.xz * 0.02) * 0.6 + rrNoise(vWPos.xz * 0.07) * 0.4;
+  float rrMudMask = smoothstep(0.55, 0.7, rrMudN) * 0.8;
+  float rrDl = distance(vWPos.xz, lakeC.xz);
+  rrMudMask = max(rrMudMask, (1.0 - smoothstep(lakeC.y + 2.0, lakeC.y + 16.0, rrDl)) * 0.75);
+  float rrRockMask = 1.0 - smoothstep(0.24, 0.42, vWNy);
+  vec4 rrBase = mix(rrGrass, rrMud, rrMudMask);
+  rrBase = mix(rrBase, rrRock, rrRockMask);
+  diffuseColor *= rrBase;
+#endif`
+      );
+  };
   const asphaltMat = new THREE.MeshStandardMaterial({
     map: tex.asphalt.map,
     normalMap: tex.asphalt.normal,
@@ -146,7 +200,7 @@ export function buildWorld(scene, assets) {
     side: THREE.DoubleSide,
   });
   const lineMat = new THREE.MeshStandardMaterial({ color: 0xefe7d4, roughness: 0.7, side: THREE.DoubleSide });
-  for (const t of [tex.grass.map, tex.grass.normal, tex.asphalt.map, tex.asphalt.normal, tex.asphalt.rough]) {
+  for (const t of [tex.grass.map, tex.grass.normal, tex.asphalt.map, tex.asphalt.normal, tex.asphalt.rough, tex.mud.map]) {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.anisotropy = 4;
   }
@@ -154,10 +208,32 @@ export function buildWorld(scene, assets) {
   // ---- Lake ----
   const lakeGeo = new THREE.CircleGeometry(LAKE.r, 48);
   lakeGeo.rotateX(-Math.PI / 2);
-  const lake = new THREE.Mesh(
-    lakeGeo,
-    new THREE.MeshStandardMaterial({ color: 0x2e7f9c, roughness: 0.2, metalness: 0.1, transparent: true, opacity: 0.92 })
-  );
+  const waterMat = new THREE.MeshStandardMaterial({ color: 0x2e7f9c, roughness: 0.2, metalness: 0.1, transparent: true, opacity: 0.92, envMapIntensity: 0.35 });
+  // Moving ripples: two drifting noise layers modulate the colour and add a few light glints. Lit and fogged as before.
+  const waterU = { uTime: { value: 0 } };
+  waterMat.customProgramCacheKey = () => 'rr-water-1';
+  waterMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = waterU.uTime;
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vWp;
+uniform float uTime;
+float rwHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float rwNoise(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(rwHash(i), rwHash(i + vec2(1.0, 0.0)), f.x), mix(rwHash(i + vec2(0.0, 1.0)), rwHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  float rwA = rwNoise(vWp.xz * 0.35 + vec2(uTime * 0.6, uTime * 0.4));
+  float rwB = rwNoise(vWp.xz * 0.9 + vec2(-uTime * 0.5, uTime * 0.7));
+  float rw = rwA * 0.55 + rwB * 0.45;
+  diffuseColor.rgb *= 0.88 + 0.24 * rw;
+  diffuseColor.rgb += vec3(0.05, 0.08, 0.08) * smoothstep(0.62, 0.9, rw);`);
+  };
+  const lake = new THREE.Mesh(lakeGeo, waterMat);
+  world.waterU = waterU;
   lake.position.set(LAKE.x, WATER_Y, LAKE.z);
   scene.add(lake);
 
@@ -788,6 +864,7 @@ export function buildWorld(scene, assets) {
       s.ring.material.opacity = 0.45 + 0.35 * Math.sin(t * 4 + s.k);
       s.ring.scale.setScalar(1 + 0.06 * Math.sin(t * 3));
     }
+    waterU.uTime.value = t;
     updatePeople(world.people, t, dt, carX, carZ);
     // At most two chunks are built per frame, so driving never stalls on loading.
     streamChunks(carX, carZ, 2);

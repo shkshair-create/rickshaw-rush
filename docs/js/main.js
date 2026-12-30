@@ -68,7 +68,8 @@ let shopMsg = '';
 
 // ---- Renderer ----
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-const PR = Math.min(window.devicePixelRatio || 1, 2);
+// Phones get a lower pixel ratio: the picture is sharp enough and the frame rate matters more there
+const PR = Math.min(window.devicePixelRatio || 1, window.innerWidth < 800 ? 1.5 : 2);
 renderer.setPixelRatio(PR);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -187,6 +188,21 @@ carRoot.add(carModel);
 const headMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 3.4, 2.2) });
 const headGeo = new THREE.SphereGeometry(0.16, 12, 8);
 
+function makeGlowTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grd.addColorStop(0, 'rgba(255,255,255,1)');
+  grd.addColorStop(0.25, 'rgba(255,255,255,0.45)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function setupWorld(assets) {
   // Sky + image based light
   const env = pmrem.fromEquirectangular(assets.hdr).texture;
@@ -198,9 +214,28 @@ function setupWorld(assets) {
       side: THREE.BackSide,
       depthWrite: false,
       fog: false,
-      uniforms: { top: { value: new THREE.Color(0x3c5878) }, horizon: { value: new THREE.Color(0xe9c896) } },
+      uniforms: {
+        top: { value: new THREE.Color(0x3c5878) },
+        horizon: { value: new THREE.Color(0xe9c896) },
+        uTime: { value: 0 },
+      },
       vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader: 'uniform vec3 top; uniform vec3 horizon; varying vec3 vDir; void main(){ float h = clamp(vDir.y * 2.2, 0.0, 1.0); gl_FragColor = vec4(mix(horizon, top, pow(h, 0.55)), 1.0); }',
+      fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform float uTime; varying vec3 vDir;
+        float sh(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+        float sn(vec2 p){ vec2 i = floor(p); vec2 f = fract(p); f = f*f*(3.0-2.0*f);
+          return mix(mix(sh(i), sh(i+vec2(1.0,0.0)), f.x), mix(sh(i+vec2(0.0,1.0)), sh(i+vec2(1.0,1.0)), f.x), f.y); }
+        float fbm(vec2 p){ float a = 0.5; float v = 0.0; for (int i = 0; i < 4; i++) { v += a * sn(p); p = p * 2.03 + vec2(17.1, 9.3); a *= 0.5; } return v; }
+        void main(){
+          float h = clamp(vDir.y * 2.2, 0.0, 1.0);
+          vec3 col = mix(horizon, top, pow(h, 0.55));
+          // Soft clouds drifting over the upper sky, warm where they sit low
+          vec2 cp = vDir.xz / (vDir.y + 0.2) * 1.4 + vec2(uTime * 0.01, uTime * 0.004);
+          float c = fbm(cp);
+          float cover = smoothstep(0.52, 0.8, c) * smoothstep(0.03, 0.3, vDir.y);
+          vec3 cloudCol = mix(vec3(1.0, 0.86, 0.72), vec3(1.0, 0.97, 0.92), smoothstep(0.0, 0.5, vDir.y));
+          col = mix(col, cloudCol, cover * 0.6);
+          gl_FragColor = vec4(col, 1.0);
+        }`,
     })
   );
   skyDome.frustumCulled = false;
@@ -252,10 +287,19 @@ function setupWorld(assets) {
   driver = makeDriver(assets.people[DRIVER_FILE], carModel);
   driver.inst.position.set(0, 0.55, -0.2);
   // Headlights (glow at dusk)
+  // Soft additive glow around each lamp, a sprite so it always faces the camera and costs almost nothing
+  const glowTex = makeGlowTexture();
   for (const sx of [-0.55, 0.55]) {
     const h = new THREE.Mesh(headGeo, headMat);
     h.position.set(sx, 0.9, 1.5);
     carModel.add(h);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex, color: 0xffd9a0, transparent: true, opacity: 0.6,
+      blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+    }));
+    glow.position.set(sx, 0.9, 1.6);
+    glow.scale.setScalar(1.3);
+    carModel.add(glow);
   }
   window.__carSize = { x: size.x * k, y: size.y * k, z: size.z * k };
   scene.add(carRoot);
@@ -622,14 +666,16 @@ function playStep(dt) {
   // Dust from the back wheels on dirt or road when moving fast enough
   game.dustT -= dt;
   if (vehicle.speed > 5 && game.dustT <= 0) {
-    game.dustT = 0.05;
+    // Boost throws up more and faster dust, so the trail reads as a burst
+    game.dustT = boosting ? 0.025 : 0.05;
     const rx = Math.cos(vehicle.heading);
     const rz = -Math.sin(vehicle.heading);
     const bx = vehicle.x - Math.sin(vehicle.heading) * 1.2;
     const bz = vehicle.z - Math.cos(vehicle.heading) * 1.2;
     const gy = groundY(bx, bz);
-    emitDust(world, bx + rx * 0.7, gy, bz + rz * 0.7, vehicle.speed);
-    emitDust(world, bx - rx * 0.7, gy, bz - rz * 0.7, vehicle.speed);
+    const puff = boosting ? vehicle.speed * 1.6 : vehicle.speed;
+    emitDust(world, bx + rx * 0.7, gy, bz + rz * 0.7, puff);
+    emitDust(world, bx - rx * 0.7, gy, bz - rz * 0.7, puff);
   }
   return boosting;
 }
@@ -773,7 +819,10 @@ function frame(stamp) {
     hitFlash = 0;
     ui.flash.style.opacity = '0';
   }
-  if (skyDome) skyDome.position.copy(camera.position);
+  if (skyDome) {
+    skyDome.position.copy(camera.position);
+    skyDome.material.uniforms.uTime.value = t;
+  }
   composer.render();
 
   frameCount++;

@@ -20,6 +20,8 @@ Rickshaw Rush uses only assets that are CC0 1.0 (public domain dedication) or pu
 | Asphalt010 | `docs/assets/textures/asphalt/` | ambientCG: https://ambientcg.com/view?id=Asphalt010 | CC0 1.0 (https://docs.ambientcg.com/license/) |
 | brown_mud_dry | `docs/assets/textures/mud/` | Poly Haven: https://polyhaven.com/a/brown_mud_dry | CC0 1.0 (https://polyhaven.com/license) |
 
+The grass, asphalt and mud textures are blended on the ground in the terrain shader (`docs/js/world.js`): mud patches and lake shore use the mud texture, steep slopes use the asphalt texture as bare rock.
+
 ## HDRI (sky lighting and reflections)
 
 | Asset | File in this project | Source | Licence |
@@ -31,6 +33,8 @@ Rickshaw Rush uses only assets that are CC0 1.0 (public domain dedication) or pu
 | Asset | File in this project | Source | Licence |
 |---|---|---|---|
 | Forest Ambience (uploader: TinyWorlds) | `docs/assets/audio/forest.mp3` | OpenGameArt: https://opengameart.org/content/forest-ambience | CC0 1.0 |
+
+The water ripples, drifting clouds and headlight glow are procedural shader code written for this project (`docs/js/world.js`, `docs/js/main.js`), not asset files.
 
 Engine sound, horn, crash thump, coin, checkpoint, delivery sounds, the wind, market murmur, lake water and bird layers are generated live in the browser with the Web Audio API (noise and oscillators). They are not sampled files.
 

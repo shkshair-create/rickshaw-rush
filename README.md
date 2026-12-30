@@ -17,6 +17,8 @@ Play it at https://shkshair-create.github.io/rickshaw-rush/
 
 The world is built in streamed chunks. Terrain, roads, trees, rocks, bushes and town props are generated from fixed seeds, so every visit gives the same map. The driver sits in the rickshaw, and pedestrians walk or stand in the village and the market. Customers wait at each delivery point under a floating marker. The characters and traffic cars are stylised low-poly models. Delivery points are on the road and count down by distance; a drop adds time.
 
+Graphics: the ground blends grass, mud and bare rock by slope and place in the terrain shader. The lake has moving ripples, the sky has slow drifting clouds, the boost throws up a bigger dust burst, and the headlights have a soft glow. Phones render at a lower pixel ratio (1.5 at most) to keep the frame rate up.
+
 ## Running locally
 
 The game is static files in `docs/`. Serve that folder with any static server, for example:
