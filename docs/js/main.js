@@ -13,6 +13,7 @@ import { Input } from './input.js';
 import { Sound } from './audio.js';
 import { makeDriver, makeTemplate, spawn as spawnRig, play as playClip, PEOPLE_FILES, DRIVER_FILE } from './people.js';
 import { OnFoot, freeAt } from './onfoot.js';
+import { buildInterior, disposeInterior, DOOR_REACH } from './interior.js';
 import { makeCabin } from './cabin.js';
 import { buildTraffic, TRAFFIC_FILES, TOWN_DEFS } from './traffic.js';
 import { VEHICLES, VEHICLE_BY_ID, VEHICLE_FILES, buildVehicle, buildPolice } from './vehicles.js';
@@ -230,6 +231,8 @@ const foot = new OnFoot(); // the player's position when out of the rickshaw
 let onFoot = false;
 let footYaw = 0; // camera yaw on foot (the walking direction is relative to it)
 let footPitch = 0.32; // camera pitch on foot
+let houseTex = null; // the house textures, shared by the rooms
+let inside = null; // { inter, house } while the player is inside a village house
 const vehicle = new Vehicle();
 const carRoot = new THREE.Group();
 const carModel = new THREE.Group();
@@ -255,6 +258,7 @@ function makeGlowTexture() {
 }
 
 function setupWorld(assets) {
+  houseTex = assets.tex.house;
   // Sky + image based light
   const env = pmrem.fromEquirectangular(assets.hdr).texture;
   scene.environment = env;
@@ -710,6 +714,7 @@ function toast(text, secs = 2.2) {
 
 function startGame() {
   sound.unlock();
+  clearInside();
   world.resetCoins();
   world.resetFlags();
   traffic.reset();
@@ -1349,6 +1354,7 @@ function footDist() {
   return Math.hypot(foot.x - vehicle.x, foot.z - vehicle.z);
 }
 function footObstacles(px = foot.x, pz = foot.z) {
+  if (inside) return inside.inter.obstacles.slice(); // in a room only its walls and furniture are solid
   const obs = world.obstaclesNear(px, pz);
   obs.push({ x: vehicle.x, z: vehicle.z, r: vehicleRadius() }); // the car you left is a solid
   // Parked cars are solid along their length
@@ -1364,6 +1370,84 @@ function footObstacles(px = foot.x, pz = foot.z) {
     }
   }
   return obs;
+}
+// The village house whose door is within reach of (x, z), if any (shops are not walk-in)
+function houseAt(x, z) {
+  let best = null;
+  let bd = DOOR_REACH;
+  for (const h of world.houses || []) {
+    if (h.kind !== 'house') continue;
+    const d = Math.hypot(x - h.doorX, z - h.doorZ);
+    if (d < bd) {
+      best = h;
+      bd = d;
+    }
+  }
+  return best;
+}
+function roomDoorDist() {
+  return Math.hypot(foot.x - inside.inter.doorX, foot.z - inside.inter.doorZ);
+}
+function clearInside() {
+  if (!inside) return;
+  disposeInterior(inside.inter);
+  inside = null;
+  foot.fixedY = null;
+}
+// Walk in through a house door: the room is built out of the way, and the character stands inside it
+function enterHouse(h) {
+  if (chase.on) {
+    toast('Police peeche hai, abhi ghar mein nahi ja sakte', 2.2);
+    return;
+  }
+  clearInside();
+  const inter = buildInterior(Math.abs(Math.round(h.x) + Math.round(h.z)), houseTex);
+  scene.add(inter.group);
+  inside = { inter, house: h };
+  foot.fixedY = 0; // the room floor, not the village ground
+  foot.place(inter.spawn.x, inter.spawn.z, inter.spawn.h);
+  foot.y = 0;
+  footYaw = inter.spawn.h;
+  footDragT = 0;
+  updateFootCamera(1); // jump the camera in, so it does not glide over from the village
+  toast('Ghar ke andar. Bahar jaane ke liye darwaze ke paas E dabao', 2.6);
+}
+// Walk out of the room: the character is put on the step in front of the house door
+function leaveHouse() {
+  const h = inside.house;
+  clearInside();
+  const fx = Math.sin(h.rot);
+  const fz = Math.cos(h.rot);
+  const spots = [
+    [h.doorX, h.doorZ],
+    [h.doorX + fx * 0.6, h.doorZ + fz * 0.6],
+    [h.doorX + fz * 0.9, h.doorZ - fx * 0.9],
+    [h.doorX - fz * 0.9, h.doorZ + fx * 0.9],
+  ];
+  let [x, z] = spots[0];
+  for (const [sx, sz] of spots) {
+    if (freeAt(sx, sz, footObstacles(sx, sz))) {
+      x = sx;
+      z = sz;
+      break;
+    }
+  }
+  foot.place(x, z, h.rot);
+  footYaw = h.rot;
+  footDragT = 0;
+  toast('Bahar aa gaye', 1.6);
+}
+// Inside a room the camera pulls in until it is back within the walls
+function roomCamDist(cp) {
+  const b = inside.inter.bounds;
+  let d = FOOT_CAM_DIST;
+  while (d > 0.5) {
+    const x = foot.x - Math.sin(footYaw) * cp * d;
+    const z = foot.z - Math.cos(footYaw) * cp * d;
+    if (x > b.x0 + 0.2 && x < b.x1 - 0.2 && z > b.z0 + 0.2 && z < b.z1 - 0.2) break;
+    d -= 0.1;
+  }
+  return d;
 }
 function updateTouchLayout() {
   ui.touch.classList.toggle('foot', onFoot);
@@ -1488,9 +1572,16 @@ function useVehicle() {
     leaveVehicle();
     return;
   }
+  if (inside) {
+    if (roomDoorDist() <= DOOR_REACH) leaveHouse();
+    else toast('Darwaze ke paas jao', 1.6);
+    return;
+  }
   const t = findEnterTarget();
   if (!t) {
-    toast('Gaadi ke paas jao', 1.6);
+    const h = houseAt(foot.x, foot.z);
+    if (h) enterHouse(h);
+    else toast('Gaadi ke paas jao', 1.6);
   } else if (t.kind === 'own') {
     enterVehicle();
   } else if (t.kind === 'parked') {
@@ -1507,9 +1598,12 @@ function useVehicle() {
 function updatePrompt() {
   let text = '';
   if (state === 'play') {
-    if (onFoot) {
+    if (onFoot && inside) {
+      if (roomDoorDist() <= DOOR_REACH) text = 'Press E to go out';
+    } else if (onFoot) {
       const t = findEnterTarget();
       if (t) text = t.kind === 'traffic' && t.c.v > 0.8 ? 'Press E to stop and enter' : 'Press E to enter';
+      else if (houseAt(foot.x, foot.z)) text = 'Press E to go inside';
     } else if (vehicle.speed <= 3.5 && !air.on) {
       text = 'Press E to get out';
     }
@@ -1523,6 +1617,10 @@ function updatePrompt() {
 function footStep(dt) {
   const mv = input.move;
   foot.update(dt, mv.x, mv.y, footYaw, input.held('run'), input.takeJump(), footObstacles());
+  if (inside) {
+    const b = inside.inter.bounds;
+    if (foot.x < b.x0 || foot.x > b.x1 || foot.z < b.z0 || foot.z > b.z1) leaveHouse(); // walked out through the door
+  }
   if (footDragT > 0) footDragT -= dt;
   else if (foot.speed > 0.5) footYaw += wrapA(foot.heading - footYaw) * (1 - Math.exp(-3 * dt));
   game.time -= dt;
@@ -1545,7 +1643,7 @@ function footStep(dt) {
     }
   }
   crashCool = Math.max(0, crashCool - dt);
-  const hits = traffic.update(dt, foot.x, foot.z, 0, false);
+  const hits = inside ? [] : traffic.update(dt, foot.x, foot.z, 0, false); // no traffic in a room
   if (hits.length && crashCool <= 0) {
     crashCool = CRASH_COOLDOWN;
     foot.knock(hits[0].x, hits[0].z, 2.5, footObstacles());
@@ -1566,10 +1664,11 @@ function updateFootCamera(dt) {
   const ty = foot.y + 1.0; // look at the waist, so the whole figure stays on screen
   const cp = Math.cos(footPitch);
   const sp = Math.sin(footPitch);
+  const dist = inside ? roomCamDist(cp) : FOOT_CAM_DIST;
   const want = tmpPos.set(
-    foot.x - Math.sin(footYaw) * cp * FOOT_CAM_DIST,
-    ty + sp * FOOT_CAM_DIST,
-    foot.z - Math.cos(footYaw) * cp * FOOT_CAM_DIST
+    foot.x - Math.sin(footYaw) * cp * dist,
+    ty + sp * dist,
+    foot.z - Math.cos(footYaw) * cp * dist
   );
   camPos.lerp(want, 1 - Math.exp(-12 * dt));
   camera.position.copy(camPos);
@@ -1658,7 +1757,8 @@ function frame(stamp) {
         footRig.mixer.update(dt);
       }
     }
-    world.update(t, dt, fx, fz);
+    // Streaming follows the house while inside (the room itself is far away, in an empty pocket)
+    world.update(t, dt, inside ? inside.house.x : fx, inside ? inside.house.z : fz);
     updateDust(world, dt);
     sound.setEngine(onFoot ? 0 : vehicle.speed / 34, !onFoot && input.gas ? 1 : 0);
   }
@@ -1751,6 +1851,14 @@ loadAll()
       enterKind: () => { const t = onFoot ? findEnterTarget() : null; return t ? t.kind : null; },
       get pending() { return enterPending ? enterPending.name : null; },
       footObs: (x, z) => footObstacles(x, z),
+      inside: () => (inside ? { name: inside.inter.name, x: +foot.x.toFixed(2), z: +foot.z.toFixed(2), y: +foot.y.toFixed(2) } : null),
+      roomBounds: () => (inside ? inside.inter.bounds : null),
+      roomDoor: () => (inside ? { x: inside.inter.doorX, z: inside.inter.doorZ } : null),
+      roomPoints: () => (inside ? inside.inter.points : null),
+      footStep: (dt) => footStep(dt), // the real per-frame on-foot step, for the QA walk
+      setFootYaw: (v) => { footYaw = v; footDragT = 1e9; }, // hold the camera yaw still for the QA walk
+      houses: () => (world.houses || []).filter((h) => h.kind === 'house').map((h) => ({ x: +h.x.toFixed(2), z: +h.z.toFixed(2), rot: h.rot, doorX: +h.doorX.toFixed(2), doorZ: +h.doorZ.toFixed(2) })),
+      enterNear: () => { const h = houseAt(foot.x, foot.z); if (h) enterHouse(h); return h ? true : false; },
     };
   })
   .catch((err) => {

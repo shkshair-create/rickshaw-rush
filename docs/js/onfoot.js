@@ -54,6 +54,7 @@ export class OnFoot {
     this.vy = 0;
     this.grounded = true;
     this.state = 'idle'; // idle | walk | sprint | jump | fall
+    this.fixedY = null; // floor height inside a room (null: the terrain)
   }
 
   place(x, z, heading) {
@@ -106,7 +107,7 @@ export class OnFoot {
       this.vy = JUMP_V;
       this.grounded = false;
     }
-    const g = groundY(this.x, this.z);
+    const g = this.fixedY ?? groundY(this.x, this.z);
     if (this.grounded) {
       this.y = g;
       this.vy = 0;
