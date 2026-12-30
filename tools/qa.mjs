@@ -137,6 +137,36 @@ await new Promise((r) => setTimeout(r, 800));
 await page.screenshot({ path: join(outDir, 'pause.png') });
 await page.evaluate(() => __rr.setPaused());
 
+// Every vehicle: unlock it with coins, drive it for a few seconds, check its model, wheels and movement
+report.checks.vehicles = {};
+const vehicleList = await page.evaluate(() => __rr.VEHICLES.map((v) => ({ id: v.id, price: v.price })));
+for (const def of vehicleList) {
+  const info = await page.evaluate((id, price) => {
+    __rr.addWallet(price);
+    __rr.buyVehicle(id);
+    __rr.selectVehicle(id);
+    __rr.startGame();
+    return { veh: __rr.veh, box: __rr.vehBox, heavy: __rr.heavy, owned: __rr.owned.includes(id) };
+  }, def.id, def.price);
+  const a = await page.evaluate(() => ({ x: __rr.vehicle.x, z: __rr.vehicle.z }));
+  // Headless frames are slow (the sim step is capped per frame), so wait until the car has picked up speed
+  await page.keyboard.down('KeyW');
+  let b = null;
+  const t0 = Date.now();
+  while (Date.now() - t0 < 30000) {
+    await new Promise((r) => setTimeout(r, 500));
+    b = await page.evaluate(() => ({ x: __rr.vehicle.x, z: __rr.vehicle.z, speed: Math.round(__rr.vehicle.speed * 10) / 10, state: __rr.state }));
+    if (b.speed > 1.5) break;
+  }
+  await page.keyboard.up('KeyW');
+  b.secs = Math.round((Date.now() - t0) / 100) / 10;
+  await page.screenshot({ path: join(outDir, 'veh-' + def.id + '.png') });
+  report.checks.vehicles[def.id] = { ...info, moved: Math.round(Math.hypot(b.x - a.x, b.z - a.z) * 10) / 10, speed: b.speed, secs: b.secs, state: b.state };
+}
+// Put the rickshaw back in place for the mobile check
+await page.evaluate(() => { __rr.selectVehicle('rickshaw'); __rr.startGame(); });
+await new Promise((r) => setTimeout(r, 800));
+
 // Mobile-sized view
 await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 await new Promise((r) => setTimeout(r, 1200));

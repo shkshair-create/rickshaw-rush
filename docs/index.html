@@ -39,12 +39,15 @@
       <p class="tag">Pahadon aur gaaon ke raaste se parcel pahunchao. Samay khatam hone se pehle.</p>
       <button id="start-btn" class="btn primary">Shuru karo</button>
       <div class="garage">
-        <div class="garage-head"><span class="label">Garage</span> <span class="garage-coins">Coins: <b id="hud-coins-title">0</b></span></div>
+        <div class="garage-head"><span class="label">Gaadi chuno</span> <span class="garage-coins">Coins: <b id="hud-coins-title">0</b></span></div>
+        <div id="veh-title" class="vgrid"></div>
+        <div class="garage-head"><span class="label">Garage: upgrade lo</span></div>
         <div id="shop-title"></div>
       </div>
       <div class="keys">
         <span>Keyboard: Arrow keys ya WASD se chalao, Space se boost, R se restart</span>
         <span>H se horn, P ya Esc se pause. Phone: neeche ke buttons se chalao, boost aur brake bhi wahin hain</span>
+        <span>Gaadi chunne ke liye garage mein card dabao. Naye gaadi coins se khul jaate hain.</span>
       </div>
     </div>
   </div>
@@ -110,6 +113,10 @@
       <div class="brand">Pause</div>
       <button id="resume-btn" class="btn primary">Chalu karo</button>
       <div class="pause-coins" id="pause-coins">Coins: 0</div>
+      <div class="garage">
+        <div class="garage-head"><span class="label">Gaadi badlo</span></div>
+        <div id="veh-pause" class="vgrid"></div>
+      </div>
       <button id="pause-mute" class="btn">Sound on</button>
       <button id="restart-btn" class="btn">Restart</button>
     </div>
@@ -127,6 +134,8 @@
       <div class="pause-coins">Coins: <b id="over-coins">0</b></div>
       <p id="over-note" class="tag"></p>
       <div class="garage">
+        <div class="garage-head"><span class="label">Gaadi chuno</span></div>
+        <div id="veh-over" class="vgrid"></div>
         <div class="garage-head"><span class="label">Garage: upgrade lo</span></div>
         <div id="shop-over"></div>
       </div>

@@ -13,6 +13,7 @@ import { Input } from './input.js';
 import { Sound } from './audio.js';
 import { makeDriver, PEOPLE_FILES, DRIVER_FILE } from './people.js';
 import { buildTraffic, TRAFFIC_FILES } from './traffic.js';
+import { VEHICLES, VEHICLE_BY_ID, VEHICLE_FILES, buildVehicle } from './vehicles.js';
 
 const NATURE = [
   'tree_default', 'tree_oak', 'tree_pineRoundA', 'tree_pineTallA', 'tree_fat', 'tree_pineSmallA',
@@ -53,6 +54,7 @@ const ui = {
   overCoins: $('over-coins'), pauseCoins: $('pause-coins'), pauseMute: $('pause-mute'),
   speed: $('speedlines'), touch: $('touch'), canvasWrap: $('scene'), mute: $('mute-btn'),
   minimap: $('minimap'), flash: $('flash'), shopTitle: $('shop-title'), shopOver: $('shop-over'),
+  vehTitle: $('veh-title'), vehPause: $('veh-pause'), vehOver: $('veh-over'),
 };
 const mmCtx = ui.minimap.getContext('2d');
 
@@ -92,7 +94,7 @@ composer.addPass(new OutputPass());
 
 // ---- Loading ----
 let loaded = 0;
-const TOTAL = 1 + 1 + NATURE.length + RACING_NAMES.length + PEOPLE_FILES.length + TRAFFIC_FILES.length + 9; // hdr, rickshaw, nature, racing, people, traffic, texture maps
+const TOTAL = 1 + 1 + NATURE.length + RACING_NAMES.length + PEOPLE_FILES.length + TRAFFIC_FILES.length + VEHICLE_FILES.length + 9; // hdr, rickshaw, nature, racing, people, traffic, vehicles, texture maps
 const manager = new THREE.LoadingManager();
 function bumpProgress(label) {
   loaded++;
@@ -162,11 +164,16 @@ async function loadAll() {
   for (const name of TRAFFIC_FILES) {
     trafficGLTFs[name] = await loadGLB('assets/models/traffic/' + name + '.glb');
   }
+  const vehicleGLTFs = {};
+  for (const name of VEHICLE_FILES) {
+    vehicleGLTFs[name] = await loadGLB('assets/models/vehicles/' + name + '.glb');
+  }
   return {
     hdr,
     rickshaw,
     people,
     trafficGLTFs,
+    vehicleGLTFs,
     tex: {
       grass: { map: grassMap, normal: grassNormal, rough: grassRough },
       asphalt: { map: asphMap, normal: asphNormal, rough: asphRough },
@@ -181,13 +188,14 @@ let traffic = null;
 let skyDome = null;
 let driver = null;
 const vehicle = new Vehicle();
-const BASE_STATS = { ...vehicle.stats };
 const carRoot = new THREE.Group();
 const carModel = new THREE.Group();
 carRoot.add(carModel);
+const rickshawGroup = new THREE.Group(); // the auto rickshaw, driver and lamps
 const headMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 3.4, 2.2) });
 const headGeo = new THREE.SphereGeometry(0.16, 12, 8);
 
+let glowTex = null;
 function makeGlowTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
@@ -281,26 +289,26 @@ function setupWorld(assets) {
       o.receiveShadow = true;
     }
   });
-  carModel.add(model);
-  carModel.rotation.y = MODEL_YAW;
+  rickshawGroup.add(model);
   // The driver sits in the rickshaw (seat position tuned by eye)
-  driver = makeDriver(assets.people[DRIVER_FILE], carModel);
+  driver = makeDriver(assets.people[DRIVER_FILE], rickshawGroup);
   driver.inst.position.set(0, 0.55, -0.2);
   // Headlights (glow at dusk)
   // Soft additive glow around each lamp, a sprite so it always faces the camera and costs almost nothing
-  const glowTex = makeGlowTexture();
+  glowTex = makeGlowTexture();
   for (const sx of [-0.55, 0.55]) {
     const h = new THREE.Mesh(headGeo, headMat);
     h.position.set(sx, 0.9, 1.5);
-    carModel.add(h);
+    rickshawGroup.add(h);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({
       map: glowTex, color: 0xffd9a0, transparent: true, opacity: 0.6,
       blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
     }));
     glow.position.set(sx, 0.9, 1.6);
     glow.scale.setScalar(1.3);
-    carModel.add(glow);
+    rickshawGroup.add(glow);
   }
+  built.rickshaw = { def: VEHICLE_BY_ID.rickshaw, group: rickshawGroup, wheels: [], box: new THREE.Box3().setFromObject(rickshawGroup) };
   window.__carSize = { x: size.x * k, y: size.y * k, z: size.z * k };
   scene.add(carRoot);
 
@@ -322,6 +330,40 @@ function loadUpg() {
 }
 let upg = loadUpg();
 
+// ---- Vehicles: owned list and selection (kept in localStorage) ----
+const built = {}; // vehicle id -> { def, group, wheels, box } once made
+let curDef = VEHICLE_BY_ID.rickshaw;
+let curBuilt = null;
+let vehGLTFs = null;
+let wheelRoll = 0;
+let vehMsg = '';
+const STAT_MAX = { top: 40, boost: 56, turn: 2.2, mass: 5.6 };
+function loadOwned() {
+  try {
+    const list = JSON.parse(localStorage.getItem('rr-owned') || '[]');
+    const ids = Array.isArray(list) ? list.filter((id) => VEHICLE_BY_ID[id]) : [];
+    if (!ids.includes('rickshaw')) ids.unshift('rickshaw');
+    return ids;
+  } catch (e) {
+    return ['rickshaw'];
+  }
+}
+let owned = loadOwned();
+let vehSel = localStorage.getItem('rr-veh') || 'rickshaw';
+
+// Swap the model in the car: the car's stats, camera distance and wheels follow the chosen vehicle
+function setVehicle(id) {
+  const def = VEHICLE_BY_ID[id];
+  if (!def || !vehGLTFs && id !== 'rickshaw') return;
+  if (!built[id]) built[id] = buildVehicle(def, vehGLTFs, glowTex);
+  carModel.clear();
+  carModel.add(built[id].group);
+  curDef = def;
+  curBuilt = built[id];
+  wheelRoll = 0;
+  applyUpgrades();
+}
+
 function addWallet(n) {
   wallet = Math.max(0, wallet + n);
   localStorage.setItem('rr-coins', String(wallet));
@@ -329,14 +371,16 @@ function addWallet(n) {
 
 // Each level changes the vehicle tuning: speed, boost length and drain, and turning.
 function applyUpgrades() {
+  const b = curDef.stats;
   const st = vehicle.stats;
-  st.top = BASE_STATS.top + 2 * upg.speed;
-  st.accel = BASE_STATS.accel + 0.6 * upg.speed;
-  st.boostTop = BASE_STATS.boostTop + 3 * upg.boost;
-  st.drain = BASE_STATS.drain * (1 - 0.12 * upg.boost);
-  st.turn = BASE_STATS.turn + 0.2 * upg.handle;
+  st.top = b.top + 2 * upg.speed;
+  st.accel = b.accel + 0.6 * upg.speed;
+  st.boostTop = b.boostTop + 3 * upg.boost;
+  st.boostAccel = b.boostAccel;
+  st.drain = b.drain * (1 - 0.12 * upg.boost);
+  st.turn = b.turn + 0.2 * upg.handle;
+  st.mass = b.mass;
 }
-applyUpgrades();
 
 function upgCost(k) {
   return UPG[k].base * (upg[k] + 1);
@@ -362,6 +406,95 @@ function renderShop() {
   }
   ui.coins.textContent = wallet;
   $('hud-coins-title').textContent = wallet;
+  renderGarage();
+}
+
+// Vehicle cards: each shows four stat bars. Owned cards select the vehicle; locked ones are bought with coins.
+function renderGarage() {
+  const bar = (label, v) => {
+    const row = document.createElement('div');
+    row.className = 'vstat';
+    const l = document.createElement('span');
+    l.textContent = label;
+    const track = document.createElement('div');
+    track.className = 'vbar';
+    const fill = document.createElement('i');
+    fill.style.width = Math.round(Math.min(1, v) * 100) + '%';
+    track.appendChild(fill);
+    row.append(l, track);
+    return row;
+  };
+  for (const box of [ui.vehTitle, ui.vehPause, ui.vehOver]) {
+    box.textContent = '';
+    for (const def of VEHICLES) {
+      const isOwned = owned.includes(def.id);
+      const isSel = def.id === vehSel;
+      const b = document.createElement('button');
+      b.className = 'vcard' + (isSel ? ' sel' : '') + (isOwned ? '' : ' locked');
+      b.dataset.veh = def.id;
+      const name = document.createElement('div');
+      name.className = 'vname';
+      name.textContent = def.name;
+      const desc = document.createElement('div');
+      desc.className = 'vdesc';
+      desc.textContent = def.desc;
+      const act = document.createElement('div');
+      act.className = 'vact';
+      act.textContent = isSel ? 'Chuna hua' : isOwned ? 'Chuno' : 'Kharido: ' + def.price + ' coins';
+      b.append(name, desc,
+        bar('Speed', def.stats.top / STAT_MAX.top),
+        bar('Boost', def.stats.boostTop / STAT_MAX.boost),
+        bar('Handling', def.stats.turn / STAT_MAX.turn),
+        bar('Wazan', def.stats.mass / STAT_MAX.mass),
+        act);
+      box.appendChild(b);
+    }
+    const note = document.createElement('div');
+    note.className = 'vnote';
+    note.textContent = vehMsg;
+    box.appendChild(note);
+  }
+}
+
+function selectVehicle(id) {
+  if (!VEHICLE_BY_ID[id] || !owned.includes(id)) return false;
+  vehSel = id;
+  localStorage.setItem('rr-veh', id);
+  if (vehGLTFs) setVehicle(id);
+  renderGarage();
+  return true;
+}
+
+function buyVehicle(id) {
+  const def = VEHICLE_BY_ID[id];
+  if (!def || owned.includes(id)) return;
+  if (wallet < def.price) {
+    vehMsg = 'Coins kam hain. Parcel deliver karke kamao.';
+    renderGarage();
+    return;
+  }
+  addWallet(-def.price);
+  owned.push(id);
+  localStorage.setItem('rr-owned', JSON.stringify(owned));
+  vehMsg = def.name + ' aapki garage mein aa gayi!';
+  sound.coin();
+  selectVehicle(id);
+}
+
+for (const box of [ui.vehTitle, ui.vehPause, ui.vehOver]) {
+  box.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-veh]');
+    if (!b) return;
+    const id = b.dataset.veh;
+    if (owned.includes(id)) {
+      if (id !== vehSel) {
+        vehMsg = VEHICLE_BY_ID[id].name + ' chuni gayi.';
+        selectVehicle(id);
+      }
+    } else {
+      buyVehicle(id);
+    }
+  });
 }
 
 function buyUpg(k) {
@@ -464,6 +597,7 @@ function togglePause() {
   if (state === 'play') {
     state = 'paused';
     ui.pauseCoins.textContent = 'Coins: ' + wallet;
+    renderGarage();
     updateMuteLabels();
     ui.pause.classList.remove('hidden');
   } else if (state === 'paused') {
@@ -558,21 +692,25 @@ function playStep(dt) {
 
   // Traffic: a touch with a car costs time and coins, and shakes the screen
   crashCool = Math.max(0, crashCool - dt);
-  const hits = traffic.update(dt, vehicle.x, vehicle.z, vehicle.speed);
+  const heavy = curDef.stats.mass >= 2.3; // trucks and buses push cars aside and lose less time
+  const hits = traffic.update(dt, vehicle.x, vehicle.z, vehicle.speed, heavy);
   if (hits.length && crashCool <= 0) {
     crashCool = CRASH_COOLDOWN;
     const h = hits[0];
-    vehicle.bump(h.x, h.z);
-    game.time -= CRASH_TIME;
-    addWallet(-CRASH_COINS);
-    shake = 0.6;
+    const lost = heavy ? CRASH_TIME * 0.4 : CRASH_TIME;
+    const coins = heavy ? Math.round(CRASH_COINS * 0.4) : CRASH_COINS;
+    vehicle.bump(h.x, h.z, heavy ? 0.3 : 1);
+    game.time -= lost;
+    addWallet(-coins);
+    shake = heavy ? 0.9 : 0.6;
     hitFlash = 1;
     sound.crash();
+    const lostTxt = Math.round(lost * 10) / 10;
     if (game.parcel && game.parcel.type === 'fragile') {
       game.parcel.value = Math.max(40, game.parcel.value * 0.6);
-      toast('Takkar! -' + CRASH_TIME + ' second, -' + CRASH_COINS + ' coins. Nazuk parcel ki kimat ghati', 2.4);
+      toast('Takkar! -' + lostTxt + ' second, -' + coins + ' coins. Nazuk parcel ki kimat ghati', 2.4);
     } else {
-      toast('Takkar! -' + CRASH_TIME + ' second, -' + CRASH_COINS + ' coins', 1.8);
+      toast('Takkar! -' + lostTxt + ' second, -' + coins + ' coins', 1.8);
     }
   }
 
@@ -736,7 +874,7 @@ const camLook = new THREE.Vector3();
 let fovNow = 62;
 function snapCamera() {
   const h = vehicle.heading;
-  camPos.set(vehicle.x - Math.sin(h) * 7.2, vehicle.y + 3.1, vehicle.z - Math.cos(h) * 7.2);
+  camPos.set(vehicle.x - Math.sin(h) * curDef.camBack, vehicle.y + curDef.camUp, vehicle.z - Math.cos(h) * curDef.camBack);
   camera.position.copy(camPos);
   camera.lookAt(vehicle.x + Math.sin(h) * 6, vehicle.y + 1.2, vehicle.z + Math.cos(h) * 6);
 }
@@ -755,8 +893,8 @@ function updateCamera(dt, boosting, turntableT) {
   const fx = Math.sin(h);
   const fz = Math.cos(h);
   const sp = Math.min(vehicle.speed, 34);
-  const back = 7.2 + sp * 0.06;
-  const want = tmpPos.set(vehicle.x - fx * back, vehicle.y + 3.1 + sp * 0.02, vehicle.z - fz * back);
+  const back = curDef.camBack + sp * 0.06;
+  const want = tmpPos.set(vehicle.x - fx * back, vehicle.y + curDef.camUp + sp * 0.02, vehicle.z - fz * back);
   camPos.lerp(want, 1 - Math.exp(-7 * dt));
   camera.position.copy(camPos);
   camLook.set(vehicle.x + fx * 6, vehicle.y + 1.2, vehicle.z + fz * 6);
@@ -796,6 +934,14 @@ function frame(stamp) {
     carModel.position.y = Math.sin(t * 16) * 0.012 * sp;
     carModel.rotation.z = -vehicle.steerAmt * 0.05 * sp;
     carModel.rotation.x = (boosting ? -0.03 : 0) * sp;
+    // Wheels roll with the speed and the front pair steers
+    if (curBuilt && curBuilt.wheels.length) {
+      wheelRoll += (vehicle.fwd * dt) / curDef.wheelR;
+      for (const w of curBuilt.wheels) {
+        w.spin.rotation.x = (w.base || 0) + wheelRoll;
+        if (w.front) w.pivot.rotation.y = vehicle.steerAmt * 0.45;
+      }
+    }
     const sun = window.__sun;
     if (sun) placeSun(sun, vehicle.x, vehicle.y, vehicle.z);
     if (driver) driver.mixer.update(dt);
@@ -850,6 +996,8 @@ window.addEventListener('resize', onResize);
 loadAll()
   .then((assets) => {
     setupWorld(assets);
+    vehGLTFs = assets.vehicleGLTFs;
+    setVehicle(owned.includes(vehSel) ? vehSel : 'rickshaw');
     // Start the car on the first road sample, facing along the road
     const s = at(0);
     vehicle.reset(s.x, s.z, s.heading);
@@ -866,6 +1014,12 @@ loadAll()
       startGame, input, vehicle, game, get state() { return state; }, world, traffic, toast, gl: renderer.info,
       setPaused: togglePause, checks: CHECK_COUNT, mainCount: MAIN_COUNT,
       camera, carRoot, driver, sound, buyUpg, addWallet, snap: snapCamera,
+      selectVehicle, buyVehicle, VEHICLES, get veh() { return curDef.id; }, get owned() { return owned.slice(); },
+      get vehBox() {
+        const s = curBuilt.box.getSize(new THREE.Vector3());
+        return { x: +s.x.toFixed(2), y: +s.y.toFixed(2), z: +s.z.toFixed(2), wheels: curBuilt.wheels.length };
+      },
+      get heavy() { return curDef.stats.mass >= 2.3; },
       get wallet() { return wallet; }, upg, UPG, CRASH_TIME,
       get shake() { return shake; }, get hitFlash() { return hitFlash; },
     };

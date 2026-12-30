@@ -14,14 +14,15 @@ export class Vehicle {
   }
 
   // A hit from a traffic car: slow down and move the rickshaw a little away from the car.
-  bump(fromX, fromZ) {
+  // k scales the push: heavy vehicles move less.
+  bump(fromX, fromZ, k = 1) {
     let dx = this.x - fromX;
     let dz = this.z - fromZ;
     const d = Math.hypot(dx, dz) || 1;
     dx /= d;
     dz /= d;
-    this.x += dx * 1.2;
-    this.z += dz * 1.2;
+    this.x += dx * 1.2 * k;
+    this.z += dz * 1.2 * k;
     this.vx *= 0.3;
     this.vz *= 0.3;
   }

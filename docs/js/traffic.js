@@ -81,6 +81,8 @@ export function buildTraffic(scene, gltfs) {
       v: 0,
       cruise: CRUISE[Math.floor(rand() * CRUISE.length)],
       cool: 0,
+      off: 0, // sideways push from a heavy vehicle, metres
+      kick: 0, // sideways speed of that push, m/s
       x: 0,
       z: 0,
     });
@@ -92,10 +94,11 @@ export function buildTraffic(scene, gltfs) {
     const fx = c.dir * p.tx;
     const fz = c.dir * p.tz;
     // left-hand normal of the track tangent; the oncoming lane sits on the other side
-    const nx = -p.tz * c.dir * LANE_OFF;
-    const nz = p.tx * c.dir * LANE_OFF;
-    c.x = p.x + nx;
-    c.z = p.z + nz;
+    const lane = LANE_OFF + c.off;
+    c.nx = -p.tz * c.dir; // unit normal of the lane, for the sideways push
+    c.nz = p.tx * c.dir;
+    c.x = p.x + c.nx * lane;
+    c.z = p.z + c.nz * lane;
     c.root.position.set(c.x, groundY(c.x, c.z), c.z);
     c.root.rotation.y = Math.atan2(fx, fz) + FRONT_YAW;
   }
@@ -109,7 +112,8 @@ export function buildTraffic(scene, gltfs) {
   }
 
   // Advance the cars and return the list of hits with the rickshaw this frame.
-  function update(dt, px, pz, pSpeed) {
+  // heavy: the rickshaw is a truck or bus, so a touch pushes the car sideways instead of only stopping it.
+  function update(dt, px, pz, pSpeed, heavy = false) {
     const hits = [];
     const near = nearest(px, pz);
     const onLoop = near.i >= 0 && near.i < MAIN_COUNT && near.d < 6;
@@ -138,6 +142,14 @@ export function buildTraffic(scene, gltfs) {
       c.v += (target - c.v) * Math.min(1, dt * rate);
       c.s += c.dir * c.v * dt;
       c.cool = Math.max(0, c.cool - dt);
+      // Pushed car drifts out of the way, then settles back into its lane
+      if (Math.abs(c.kick) > 0.01) {
+        c.off += c.kick * dt;
+        c.kick *= Math.exp(-5 * dt);
+      } else {
+        c.off *= Math.exp(-1.5 * dt);
+      }
+      c.off = Math.max(-4, Math.min(4, c.off));
       place(c);
       const dx = c.x - px;
       const dz = c.z - pz;
@@ -146,6 +158,12 @@ export function buildTraffic(scene, gltfs) {
       if (d2 < HIT_R * HIT_R && c.cool <= 0) {
         c.cool = 1.6;
         hits.push({ x: c.x, z: c.z, dir: c.dir });
+        if (heavy) {
+          // Push the car to the side of its lane it is already on, away from the big vehicle
+          const side = (c.x - px) * c.nx + (c.z - pz) * c.nz >= 0 ? 1 : -1;
+          c.kick = side * 3.2;
+          c.cool = 2.5;
+        }
       }
     }
     return hits;
