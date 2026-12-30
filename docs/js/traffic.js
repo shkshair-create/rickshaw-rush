@@ -5,6 +5,15 @@ import * as THREE from 'three';
 import { at, nearest, groundY, MAIN_COUNT, MAIN_LEN } from './track.js';
 
 export const TRAFFIC_FILES = ['sedan', 'taxi', 'van', 'suv', 'hatchback-sports', 'delivery'];
+// Driving stats for a traffic car once the rickshaw player gets into it (same shape as the garage vehicles).
+export const TOWN_DEFS = {
+  sedan: { id: 'town-sedan', name: 'Sedan', kind: 'traffic', len: 4.2, wheelR: 0.3, camBack: 7.6, camUp: 3.0, stats: { top: 38, boostTop: 52, accel: 12, boostAccel: 20, turn: 1.9, drain: 24, mass: 1.4 } },
+  taxi: { id: 'town-taxi', name: 'Taxi', kind: 'traffic', len: 4.2, wheelR: 0.3, camBack: 7.6, camUp: 3.0, stats: { top: 36, boostTop: 50, accel: 11.5, boostAccel: 19, turn: 1.85, drain: 24, mass: 1.5 } },
+  van: { id: 'town-van', name: 'Van', kind: 'traffic', len: 4.2, wheelR: 0.3, camBack: 8.0, camUp: 3.4, stats: { top: 30, boostTop: 42, accel: 9, boostAccel: 15, turn: 1.6, drain: 24, mass: 2.0 } },
+  suv: { id: 'town-suv', name: 'SUV', kind: 'traffic', len: 4.2, wheelR: 0.3, camBack: 8.0, camUp: 3.4, stats: { top: 34, boostTop: 48, accel: 10.5, boostAccel: 17, turn: 1.65, drain: 24, mass: 2.0 } },
+  'hatchback-sports': { id: 'town-hatch', name: 'Sports hatchback', kind: 'traffic', len: 4.2, wheelR: 0.3, camBack: 7.4, camUp: 2.8, stats: { top: 44, boostTop: 58, accel: 14, boostAccel: 22, turn: 2.0, drain: 25, mass: 1.2 } },
+  delivery: { id: 'town-delivery', name: 'Delivery van', kind: 'traffic', len: 4.2, wheelR: 0.3, camBack: 8.0, camUp: 3.4, stats: { top: 30, boostTop: 42, accel: 9, boostAccel: 15, turn: 1.55, drain: 24, mass: 2.1 } },
+};
 const CAR_LEN = 4.2; // metres, longest side after scaling
 const COUNT = 12; // cars on the loop
 const LANE_OFF = 2.0; // metres from the road centre line (inside the asphalt, ROAD_HALF is 3.5)
@@ -67,6 +76,7 @@ export function buildTraffic(scene, gltfs) {
   for (const name of TRAFFIC_FILES) templates[name] = makeCarTemplate(gltfs[name]);
   const rand = rng(7331);
   const list = [];
+  const gone = []; // cars taken by the player this round, back on the road at the next reset
   for (let i = 0; i < COUNT; i++) {
     const dir = i % 2 === 0 ? 1 : -1;
     const name = TRAFFIC_FILES[i % TRAFFIC_FILES.length];
@@ -83,11 +93,29 @@ export function buildTraffic(scene, gltfs) {
       cool: 0,
       off: 0, // sideways push from a heavy vehicle, metres
       kick: 0, // sideways speed of that push, m/s
+      pull: 0, // seconds left of a pull-over (the car slows to a stop)
+      name,
       x: 0,
       z: 0,
     });
   }
-  const tr = { list, reset, update, place };
+  const tr = { list, reset, update, place, take, pull };
+
+  // The player flags a car down: it brakes to a stop for a few seconds
+  function pull(c, secs) {
+    c.pull = Math.max(c.pull, secs);
+  }
+
+  // The player gets into a car: it leaves the traffic and a fresh copy of its model is returned.
+  function take(c) {
+    const i = list.indexOf(c);
+    if (i < 0) return null;
+    list.splice(i, 1);
+    gone.push(c);
+    scene.remove(c.root);
+    c.root.visible = false;
+    return templates[c.name].clone(true);
+  }
 
   function place(c) {
     const p = sample(c.s);
@@ -104,7 +132,14 @@ export function buildTraffic(scene, gltfs) {
   }
 
   function reset() {
+    while (gone.length) {
+      const c = gone.pop();
+      c.root.visible = true;
+      scene.add(c.root);
+      list.push(c);
+    }
     for (const c of list) {
+      c.pull = 0;
       c.v = c.cruise * 0.6;
       c.cool = 0;
       place(c);
@@ -127,6 +162,10 @@ export function buildTraffic(scene, gltfs) {
     }
     for (const c of list) {
       let target = c.cruise;
+      if (c.pull > 0) {
+        c.pull -= dt;
+        target = 0;
+      }
       for (const o of list) {
         if (o === c || o.dir !== c.dir) continue;
         const gap = aheadGap(c.s, o.s, c.dir);

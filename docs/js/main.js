@@ -13,7 +13,8 @@ import { Input } from './input.js';
 import { Sound } from './audio.js';
 import { makeDriver, makeTemplate, spawn as spawnRig, play as playClip, PEOPLE_FILES, DRIVER_FILE } from './people.js';
 import { OnFoot, freeAt } from './onfoot.js';
-import { buildTraffic, TRAFFIC_FILES } from './traffic.js';
+import { makeCabin } from './cabin.js';
+import { buildTraffic, TRAFFIC_FILES, TOWN_DEFS } from './traffic.js';
 import { VEHICLES, VEHICLE_BY_ID, VEHICLE_FILES, buildVehicle, buildPolice } from './vehicles.js';
 
 const NATURE = [
@@ -95,6 +96,7 @@ let shopMsg = '';
 
 // ---- Renderer ----
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.localClippingEnabled = true; // the roof cut-away inside a car you drive
 // Phones get a lower pixel ratio: the picture is sharp enough and the frame rate matters more there
 const PR = Math.min(window.devicePixelRatio || 1, window.innerWidth < 800 ? 1.5 : 2);
 renderer.setPixelRatio(PR);
@@ -325,6 +327,10 @@ function setupWorld(assets) {
   driver.inst.position.set(0, 0.55, -0.2);
   // The same character on foot: the player can leave the rickshaw and walk
   const footTpl = makeTemplate(assets.people[DRIVER_FILE]);
+  // The seated driver for other cars gets its own copy of the scene: makeTemplate moves the scene it is given,
+  // so sharing one would leave the other templates empty.
+  const src = assets.people[DRIVER_FILE];
+  driverTpl = makeTemplate({ scene: src.scene.clone(true), animations: src.animations });
   footRig = spawnRig(footTpl, footTpl.clips, 0, 0, 0, 0);
   footRig.inst.visible = false;
   scene.add(footRig.inst);
@@ -370,6 +376,13 @@ let upg = loadUpg();
 const built = {}; // vehicle id -> { def, group, wheels, box } once made
 let curDef = VEHICLE_BY_ID.rickshaw;
 let curBuilt = null;
+let driverTpl = null; // the character template, also used for the seated driver in other cars
+// Show or hide the driver and steering wheel inside a car (the rickshaw has its own driver and no wheel)
+function setCabin(b, on) {
+  if (!b || b.def.id === 'rickshaw') return;
+  if (on && !b.cabin && driverTpl) b.cabin = makeCabin(b.group, driverTpl, b.def.kind === 'bike' ? 'bike' : 'car');
+  if (b.cabin) b.cabin.setActive(on);
+}
 let vehGLTFs = null;
 let wheelRoll = 0;
 let vehMsg = '';
@@ -387,11 +400,81 @@ function loadOwned() {
 let owned = loadOwned();
 let vehSel = localStorage.getItem('rr-veh') || 'rickshaw';
 
+// ---- Parked cars: the cars you leave stay where you left them. A few stand on the verge in the village. ----
+const parkedRoot = new THREE.Group();
+scene.add(parkedRoot);
+const parkedSet = []; // builds standing in the world right now (b.at is set while parked)
+let parkSpots = null; // village spots, built once the car models are loaded
+// [vehicle, loop sample, side of the road (1 or -1)]
+const SPOT_PLAN = [['sedan', 3, 1], ['suv', -9, -1], ['pickup', 9, -1], ['bus', -21, 1], ['truck', 21, -1], ['bike', 15, 1]];
+
+function parkBuilt(b, x, z, h) {
+  if (!b.wrap) {
+    b.wrap = new THREE.Group();
+    parkedRoot.add(b.wrap);
+  }
+  b.wrap.position.set(x, groundY(x, z) + 0.02, z);
+  b.wrap.rotation.y = h;
+  b.wrap.add(b.group);
+  b.at = { x, z, h };
+  if (!parkedSet.includes(b)) parkedSet.push(b);
+}
+function unparkBuilt(b) {
+  const i = parkedSet.indexOf(b);
+  if (i >= 0) parkedSet.splice(i, 1);
+  b.at = null;
+}
+// A spot is usable when no tree, rock or house is close to where the car would stand
+function spotFree(x, z, len) {
+  const reach = len / 2 + 0.6;
+  for (const o of world.obstaclesNear(x, z)) {
+    const d = Math.hypot(o.x - x, o.z - z);
+    if (o.box ? d < Math.max(o.hx, o.hz) + reach : d < o.r + reach) return false;
+  }
+  return true;
+}
+function buildSpots() {
+  parkSpots = [];
+  for (const [id, idx, side] of SPOT_PLAN) {
+    const def = VEHICLE_BY_ID[id];
+    const off = ROAD_HALF + 1.3 + (def.len > 6 ? 0.8 : 0);
+    let spot = null;
+    for (const step of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6]) {
+      const i = (((idx + step) % MAIN_COUNT) + MAIN_COUNT) % MAIN_COUNT;
+      const a = at(i);
+      const x = a.x - a.tz * side * off;
+      const z = a.z + a.tx * side * off;
+      if (spotFree(x, z, def.len)) {
+        spot = { x, z, h: a.heading };
+        break;
+      }
+    }
+    if (spot) parkSpots.push({ built: buildVehicle(def, vehGLTFs, glowTex), ...spot });
+  }
+}
+// Start of a round (and at boot): the player's own car is the garage choice, every village spot holds its car,
+// and cars left behind in the world by the last round (dropped or taken from traffic) are cleared away.
+function resetWorldCars() {
+  if (!vehGLTFs) return;
+  if (curBuilt !== built[vehSel]) setVehicle(vehSel);
+  if (!parkSpots) buildSpots();
+  const spotBuilds = parkSpots.map((s) => s.built);
+  for (const b of parkedSet) {
+    if (!spotBuilds.includes(b) && b.wrap) b.wrap.removeFromParent();
+  }
+  parkedSet.length = 0;
+  for (const s of parkSpots) {
+    if (s.built !== curBuilt) parkBuilt(s.built, s.x, s.z, s.h);
+  }
+}
+
 // Swap the model in the car: the car's stats, camera distance and wheels follow the chosen vehicle
 function setVehicle(id) {
   const def = VEHICLE_BY_ID[id];
   if (!def || !vehGLTFs && id !== 'rickshaw') return;
   if (!built[id]) built[id] = buildVehicle(def, vehGLTFs, glowTex);
+  setCabin(curBuilt, false);
+  unparkBuilt(built[id]);
   carModel.clear();
   carModel.add(built[id].group);
   curDef = def;
@@ -621,6 +704,8 @@ function startGame() {
   traffic.reset();
   const start = at(0);
   vehicle.reset(start.x, start.z, start.heading);
+  resetWorldCars();
+  enterPending = null;
   onFoot = false;
   footRig.inst.visible = false;
   footDragging = false;
@@ -1242,6 +1327,7 @@ const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 let footDragging = false;
 let footDragLast = { x: 0, y: 0 };
 let footDragT = 0; // seconds left of manual camera control (auto-follow waits)
+let enterPending = null; // a moving traffic car the player has flagged down; the player gets in once it stops
 function vehicleRadius() {
   return 1.8 + (curDef.stats.mass >= 2.3 ? 1.0 : 0); // trucks and buses are longer
 }
@@ -1251,9 +1337,21 @@ function vehicleReach() {
 function footDist() {
   return Math.hypot(foot.x - vehicle.x, foot.z - vehicle.z);
 }
-function footObstacles() {
-  const obs = world.obstaclesNear(foot.x, foot.z);
-  obs.push({ x: vehicle.x, z: vehicle.z, r: vehicleRadius() }); // the parked rickshaw is a solid
+function footObstacles(px = foot.x, pz = foot.z) {
+  const obs = world.obstaclesNear(px, pz);
+  obs.push({ x: vehicle.x, z: vehicle.z, r: vehicleRadius() }); // the car you left is a solid
+  // Parked cars are solid along their length
+  for (const b of parkedSet) {
+    if (!b.at) continue;
+    const half = b.def.len / 2;
+    const n = Math.max(1, Math.round((2 * half - 2.6) / 2.2) + 1);
+    const sx = Math.sin(b.at.h);
+    const sz = Math.cos(b.at.h);
+    for (let k = 0; k < n; k++) {
+      const t = n === 1 ? 0 : -half + 1.3 + (k * (2 * half - 2.6)) / (n - 1);
+      obs.push({ x: b.at.x + sx * t, z: b.at.z + sz * t, r: 1.3 });
+    }
+  }
   return obs;
 }
 function updateTouchLayout() {
@@ -1280,8 +1378,9 @@ function leaveVehicle() {
   for (const [ux, uz] of spots) {
     const x = vehicle.x + ux * d;
     const z = vehicle.z + uz * d;
-    if (freeAt(x, z, world.obstaclesNear(x, z))) {
+    if (freeAt(x, z, footObstacles(x, z))) {
       foot.place(x, z, h);
+      setCabin(curBuilt, false);
       onFoot = true;
       vehicle.vx = 0;
       vehicle.vz = 0;
@@ -1306,18 +1405,100 @@ function enterVehicle() {
   onFoot = false;
   footRig.inst.visible = false;
   footDragging = false;
+  setCabin(curBuilt, true);
+  snapCamera();
   updateTouchLayout();
   toast('Gaadi mein baith gaye', 1.4);
 }
+// What the player can get into from where they stand: the own car, a parked car, or a traffic car close by
+function findEnterTarget() {
+  if (footDist() <= vehicleReach()) return { kind: 'own' };
+  let best = null;
+  let bd = Infinity;
+  for (const b of parkedSet) {
+    if (!b.at) continue;
+    const d = Math.hypot(foot.x - b.at.x, foot.z - b.at.z);
+    if (d <= b.def.len / 2 + 1.2 && d < bd) {
+      best = b;
+      bd = d;
+    }
+  }
+  if (best) return { kind: 'parked', b: best };
+  let tc = null;
+  let td = 3.4;
+  for (const c of traffic.list) {
+    const d = Math.hypot(foot.x - c.x, foot.z - c.z);
+    if (d < td) {
+      tc = c;
+      td = d;
+    }
+  }
+  if (tc) return { kind: 'traffic', c: tc };
+  return null;
+}
+// Get into a car that is not the one you are in (a parked car, or a car taken from traffic).
+// The car you leave stays where you left it.
+function enterCar(b, x, z, h) {
+  enterPending = null;
+  if (curBuilt && curBuilt !== b) {
+    setCabin(curBuilt, false);
+    parkBuilt(curBuilt, vehicle.x, vehicle.z, vehicle.heading);
+  }
+  unparkBuilt(b);
+  carModel.clear();
+  carModel.add(b.group);
+  curDef = b.def;
+  curBuilt = b;
+  wheelRoll = 0;
+  applyUpgrades();
+  vehicle.reset(x, z, h);
+  vehicle.y = groundY(x, z);
+  setCabin(b, true);
+  snapCamera();
+  onFoot = false;
+  footRig.inst.visible = false;
+  footDragging = false;
+  footDragT = 0;
+  updateTouchLayout();
+  toast('Gaadi mein baith gaye: ' + b.def.name, 1.8);
+}
+// Take a car out of the traffic: it leaves the road and its model becomes the car you drive
+function enterTraffic(c) {
+  const x = c.x;
+  const z = c.z;
+  const h = c.root.rotation.y;
+  const group = traffic.take(c);
+  if (!group) return;
+  const b = { def: TOWN_DEFS[c.name], group, wheels: [], box: new THREE.Box3().setFromObject(group), lamps: [], under: null };
+  enterCar(b, x, z, h);
+}
 function useVehicle() {
-  if (onFoot) enterVehicle();
-  else leaveVehicle();
+  if (!onFoot) {
+    leaveVehicle();
+    return;
+  }
+  const t = findEnterTarget();
+  if (!t) {
+    toast('Gaadi ke paas jao', 1.6);
+  } else if (t.kind === 'own') {
+    enterVehicle();
+  } else if (t.kind === 'parked') {
+    enterCar(t.b, t.b.at.x, t.b.at.z, t.b.at.h);
+  } else if (t.c.v > 0.8) {
+    // A moving car: it brakes, and the player gets in once it has stopped
+    traffic.pull(t.c, 6);
+    enterPending = t.c;
+    toast('Gaadi ruk rahi hai...', 2);
+  } else {
+    enterTraffic(t.c);
+  }
 }
 function updatePrompt() {
   let text = '';
   if (state === 'play') {
     if (onFoot) {
-      if (footDist() <= vehicleReach()) text = 'Press E to enter';
+      const t = findEnterTarget();
+      if (t) text = t.kind === 'traffic' && t.c.v > 0.8 ? 'Press E to stop and enter' : 'Press E to enter';
     } else if (vehicle.speed <= 3.5 && !air.on) {
       text = 'Press E to get out';
     }
@@ -1361,6 +1542,11 @@ function footStep(dt) {
     hitFlash = 0.8;
     sound.crash();
     toast('Gaadi ne takkar maari! Sadak se door raho', 2);
+  }
+  if (enterPending) {
+    const c = enterPending;
+    if (!traffic.list.includes(c) || Math.hypot(c.x - foot.x, c.z - foot.z) > 4.5) enterPending = null;
+    else if (c.v <= 0.8) enterTraffic(c);
   }
   return false;
 }
@@ -1447,6 +1633,7 @@ function frame(stamp) {
     const fz = onFoot ? foot.z : vehicle.z;
     const sun = window.__sun;
     if (sun) placeSun(sun, fx, fy, fz);
+    if (curBuilt && curBuilt.cabin) curBuilt.cabin.update(dt, vehicle.steerAmt);
     if (driver) {
       driver.mixer.update(dt);
       driver.inst.visible = !onFoot; // the driver stays in the rickshaw only while you ride it
@@ -1523,6 +1710,7 @@ loadAll()
     const s = at(0);
     vehicle.reset(s.x, s.z, s.heading);
     vehicle.y = groundY(s.x, s.z);
+    resetWorldCars();
     state = 'title';
     renderShop();
     ui.loader.classList.add('hidden');
@@ -1546,6 +1734,12 @@ loadAll()
       get heavy() { return curDef.stats.mass >= 2.3; },
       get wallet() { return wallet; }, upg, UPG, CRASH_TIME,
       get shake() { return shake; }, get hitFlash() { return hitFlash; },
+      get parked() { return parkedSet.map((b) => ({ name: b.def.name, x: +b.at.x.toFixed(1), z: +b.at.z.toFixed(1) })); },
+      get spots() { return parkSpots ? parkSpots.map((s) => ({ name: s.built.def.name, x: +s.x.toFixed(1), z: +s.z.toFixed(1) })) : []; },
+      cabin: () => { const c = curBuilt && curBuilt.cabin; if (!c) return null; const w = (o) => { const v = new THREE.Vector3(); o.getWorldPosition(v); return v.toArray().map((q) => +q.toFixed(2)); }; const bb = new THREE.Box3().setFromObject(curBuilt.group); return { on: c.root.visible, wheelRot: +c.wheel.rotation.z.toFixed(2), rig: c.rig.inst.position.toArray().map((v) => +v.toFixed(2)), steer: +vehicle.steerAmt.toFixed(2), rigWorld: w(c.rig.inst), wheelWorld: w(c.wheel), bodyMin: bb.min.toArray().map((q) => +q.toFixed(2)), bodyMax: bb.max.toArray().map((q) => +q.toFixed(2)), camera: w(camera) }; },
+      enterKind: () => { const t = onFoot ? findEnterTarget() : null; return t ? t.kind : null; },
+      get pending() { return enterPending ? enterPending.name : null; },
+      footObs: (x, z) => footObstacles(x, z),
     };
   })
   .catch((err) => {

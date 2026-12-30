@@ -4,7 +4,7 @@
 // here from boxes and cylinders. Every vehicle has wheels that spin and steer. Forward is +z.
 import * as THREE from 'three';
 
-export const VEHICLE_FILES = ['sedan-sports', 'suv-luxury', 'race-future', 'truck-flat', 'police'];
+export const VEHICLE_FILES = ['sedan-sports', 'suv-luxury', 'race-future', 'truck-flat', 'police', 'mountain-bike'];
 
 // stats: top / boostTop in m/s, accel and boostAccel in m/s^2, turn in rad/s at full lock, drain = boost use per second,
 // mass drives the weight effects (slower turning, traffic ploughing). Upgrades add on top of these.
@@ -50,6 +50,13 @@ export const VEHICLES = [
   },
 ];
 export const VEHICLE_BY_ID = Object.fromEntries(VEHICLES.map((v) => [v.id, v]));
+// A bike you can ride but not buy in the garage: it stands beside the village road (see main.js). CC0 mountain bike model from Mint.gg.
+export const BIKE = {
+  id: 'bike', name: 'Mountain bike', price: 0, kind: 'bike', model: 'mountain-bike', len: 1.9, wheelR: 0.33, camBack: 5.2, camUp: 2.4,
+  stats: { top: 30, boostTop: 42, accel: 11, boostAccel: 16, turn: 2.3, drain: 24, mass: 0.7 },
+  desc: 'Pahadi cycle. Halki hai aur tez mudti hai.',
+};
+VEHICLE_BY_ID.bike = BIKE;
 
 const RUBBER = new THREE.MeshStandardMaterial({ color: 0x1c1d20, roughness: 0.85, metalness: 0 });
 const CHROME = new THREE.MeshStandardMaterial({ color: 0xdfe6ee, roughness: 0.16, metalness: 1 });
@@ -280,6 +287,7 @@ export function buildVehicle(def, gltfs, glowTex) {
   if (def.kind === 'kenney') built = kenneyVehicle(def, gltfs[def.model]);
   else if (def.kind === 'truck') built = truckVehicle(def);
   else if (def.kind === 'bus') built = busVehicle(def);
+  else if (def.kind === 'bike') built = { inner: gltfs[def.model].scene.clone(true), wheels: [] };
   else throw new Error('unknown vehicle kind ' + def.kind);
   const { holder, box: bb } = fit(built.inner, def.len);
   const info = addLights(holder, bb, { ...def, glowTex });
