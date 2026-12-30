@@ -25,6 +25,8 @@ Rickshaw Rush uses only assets that are CC0 1.0 (public domain dedication) or pu
 
 Railway parts are built in code and are not from any asset file (`docs/js/railway.js`): the train (locomotive and carriages), the station platform, canopy, ticket office and benches, the depots, the level-crossing barriers and warning lamp, the rails, sleepers and ballast, and the station signs. No CC0 train, rail or station model was found in the checked packs, so these are boxes and cylinders with signs drawn on a canvas. The passengers on the platform use the Kenney characters above.
 
+The bus station, the water station and the six tour spots (gold poles, ring markers, name tags, the bus timetable board and the water tank with its pipes) are built in code and are not from any asset file (`docs/js/landmarks.js`). They use boxes, cylinders and canvas text only. The two parked buses at the bus station use the code-built bus in `docs/js/vehicles.js`. The day and dusk light is a set of colour and light values in `docs/js/main.js`.
+
 The grass, asphalt and mud textures are blended on the ground in the terrain shader (`docs/js/world.js`): mud patches and lake shore use the mud texture, steep slopes use the asphalt texture as bare rock.
 
 ## HDRI (sky lighting and reflections)

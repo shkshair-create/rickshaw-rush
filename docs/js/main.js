@@ -18,6 +18,7 @@ import { makeCabin } from './cabin.js';
 import { buildTraffic, TRAFFIC_FILES, TOWN_DEFS } from './traffic.js';
 import { VEHICLES, VEHICLE_BY_ID, VEHICLE_FILES, buildVehicle, buildPolice } from './vehicles.js';
 import { buildRailway, P as railPoint } from './railway.js';
+import { buildLandmarks } from './landmarks.js';
 
 const NATURE = [
   'tree_default', 'tree_oak', 'tree_pineRoundA', 'tree_pineTallA', 'tree_fat', 'tree_pineSmallA',
@@ -81,7 +82,7 @@ const ui = {
   speed: $('speedlines'), touch: $('touch'), canvasWrap: $('scene'), mute: $('mute-btn'),
   minimap: $('minimap'), flash: $('flash'), shopTitle: $('shop-title'), shopOver: $('shop-over'),
   vehTitle: $('veh-title'), vehPause: $('veh-pause'), vehOver: $('veh-over'),
-  stunt: $('stunt'), chase: $('chase'), missions: $('missions'),
+  stunt: $('stunt'), chase: $('chase'), missions: $('missions'), timeLabel: $('time-label'),
   prompt: $('prompt'), use: $('use-btn'),
 };
 const mmCtx = ui.minimap.getContext('2d');
@@ -230,6 +231,17 @@ let driver = null;
 let footRig = null; // the on-foot character (same model as the driver)
 let railway = null; // the railway: train, station, crossing (see railway.js)
 let railCool = 0; // short pause between "train" toasts
+let landmarks = null; // bus station, water station and the tour spots (see landmarks.js)
+let hemiLight = null; // set in setupWorld; the day and dusk switch changes it
+let sunLight = null;
+const headGlows = []; // the headlight glow sprites on the rickshaw
+let duskOn = false; // dusk colours (a light change, not a new sky model)
+let photoOn = false; // photo mode hides the HUD
+// Day and dusk values: the sun, sky, fog, environment light, exposure and bloom
+const LIGHT = {
+  day: { sun: 0xffd7a3, sunI: 2.2, sky: 0xffe2b8, ground: 0x5a4a32, hemiI: 0.55, top: 0x3c5878, horizon: 0xe9c896, fog: 0xe9c896, env: 0.7, exp: 0.95, bloom: 0.22, glow: 0.6 },
+  dusk: { sun: 0xff9a5a, sunI: 0.9, sky: 0x5a6a9a, ground: 0x2a2420, hemiI: 0.45, top: 0x1a2038, horizon: 0xc7765a, fog: 0x6a5a6e, env: 0.35, exp: 0.8, bloom: 0.4, glow: 1.0 },
+};
 const foot = new OnFoot(); // the player's position when out of the rickshaw
 let onFoot = false;
 let footYaw = 0; // camera yaw on foot (the walking direction is relative to it)
@@ -303,6 +315,7 @@ function setupWorld(assets) {
   // Sun with soft shadows
   const hemi = new THREE.HemisphereLight(0xffe2b8, 0x5a4a32, 0.55);
   scene.add(hemi);
+  hemiLight = hemi;
   const sun = new THREE.DirectionalLight(0xffd7a3, 2.2);
   sun.castShadow = true;
   const mapSize = window.innerWidth < 800 ? 1024 : 2048;
@@ -319,6 +332,7 @@ function setupWorld(assets) {
   scene.add(sun);
   scene.add(sun.target);
   window.__sun = sun;
+  sunLight = sun;
 
   // Rickshaw model, scaled to ~2.8 m long and standing on the ground
   const model = assets.rickshaw.scene;
@@ -367,8 +381,10 @@ function setupWorld(assets) {
     glow.position.set(sx, 0.9, 1.6);
     glow.scale.setScalar(1.3);
     rickshawGroup.add(glow);
+    headGlows.push(glow);
   }
   built.rickshaw = { def: VEHICLE_BY_ID.rickshaw, group: rickshawGroup, wheels: [], box: new THREE.Box3().setFromObject(rickshawGroup) };
+  landmarks = buildLandmarks(scene, assets.vehicleGLTFs, glowTex);
   window.__carSize = { x: size.x * k, y: size.y * k, z: size.z * k };
   scene.add(carRoot);
 
@@ -672,6 +688,8 @@ const game = {
   checksGot: 0,
   dustT: 0,
   elapsed: 0,
+  tour: false, // long drive mode (no timer, no score pressure)
+  tourDist: 0,
   chain: 0, // stunts and drifts in a row, for the score multiplier
   chainT: 0, // seconds left before the chain breaks
   stunts: 0,
@@ -716,7 +734,53 @@ function toast(text, secs = 2.2) {
   msgTimer = secs;
 }
 
-function startGame() {
+// Day and dusk: sets the sun, sky, fog, light, exposure and bloom from the LIGHT table
+function applyLight() {
+  if (!sunLight || !hemiLight || !skyDome) return;
+  const L = duskOn ? LIGHT.dusk : LIGHT.day;
+  sunLight.color.set(L.sun);
+  sunLight.intensity = L.sunI;
+  hemiLight.color.set(L.sky);
+  hemiLight.groundColor.set(L.ground);
+  hemiLight.intensity = L.hemiI;
+  skyDome.material.uniforms.top.value.set(L.top);
+  skyDome.material.uniforms.horizon.value.set(L.horizon);
+  scene.fog.color.set(L.fog);
+  scene.environmentIntensity = L.env;
+  renderer.toneMappingExposure = L.exp;
+  bloom.strength = L.bloom;
+  for (const g of headGlows) g.material.opacity = L.glow;
+}
+function toggleDusk(on = !duskOn) {
+  duskOn = on;
+  applyLight();
+  try { localStorage.setItem('rr-dusk', duskOn ? '1' : '0'); } catch (e) { /* private mode: keep it for this visit only */ }
+  updateLightLabels();
+}
+function updateLightLabels() {
+  const t = 'Shaam ka rang: ' + (duskOn ? 'chalu' : 'band');
+  for (const el of document.querySelectorAll('.light-btn')) el.textContent = t;
+}
+// Photo mode: the HUD, the touch layer and the prompts are hidden, so the view can be photographed
+function togglePhoto(on = !photoOn) {
+  if (on && state !== 'play') return;
+  photoOn = on;
+  document.body.classList.toggle('photo', photoOn);
+}
+
+// Tour: the first time the car or the character reaches a spot, its guide note shows
+function tourTick() {
+  if (!landmarks || !game.tour) return;
+  const x = onFoot ? foot.x : vehicle.x;
+  const z = onFoot ? foot.z : vehicle.z;
+  const s = landmarks.check(x, z);
+  if (!s) return;
+  const all = landmarks.seen === landmarks.spots.length;
+  toast(all ? 'Sab jagah dekh li! Ab jitna chaho ghoomo, koi jaldi nahi' : s.guide, 4.2);
+  sound.blip(440, 660, 0.2, 0.1);
+}
+
+function startGame(tour = false) {
   sound.unlock();
   clearInside();
   world.resetCoins();
@@ -739,6 +803,11 @@ function startGame() {
   game.coinsGot = 0;
   game.checksGot = 0;
   game.elapsed = 0;
+  game.tour = !!tour; // long drive: no timer, no score pressure, guide notes at the spots
+  game.tourDist = 0;
+  if (landmarks) landmarks.reset();
+  document.body.classList.toggle('tour', game.tour);
+  togglePhoto(false);
   Object.assign(game, { chain: 0, chainT: 0, stunts: 0, jumps: 0, driftScore: 0, driftRun: 0, nears: 0, escapes: 0, mIdx: 0, stuntT: 0, stuntText: '' });
   ui.stunt.textContent = '';
   renderMissions();
@@ -762,7 +831,8 @@ function startGame() {
   ui.hud.classList.remove('hidden');
   if (window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 820) ui.touch.classList.remove('hidden');
   updateTouchLayout();
-  toast('Pehla parcel uthao, neeli roshni wale point par jao', 3.5);
+  if (game.tour) toast('Lambi drive shuru. Koi samay nahi, koi score nahi. Gaadi chalao aur jagah dekho', 4.5);
+  else toast('Pehla parcel uthao, neeli roshni wale point par jao', 3.5);
 }
 
 function gameOver() {
@@ -789,6 +859,7 @@ function gameOver() {
 function togglePause() {
   if (state === 'play') {
     state = 'paused';
+    togglePhoto(false);
     ui.pauseCoins.textContent = 'Coins: ' + wallet;
     renderGarage();
     updateMuteLabels();
@@ -807,7 +878,8 @@ function updateMuteLabels() {
 updateMuteLabels();
 
 input.onAction = (a) => {
-  if (a === 'restart' && (state === 'play' || state === 'paused' || state === 'over')) startGame();
+  if (a === 'restart' && (state === 'play' || state === 'paused' || state === 'over')) startGame(game.tour);
+  if (a === 'photo' && (state === 'play' || photoOn)) togglePhoto();
   if (a === 'mute') {
     sound.toggleMute();
     updateMuteLabels();
@@ -824,7 +896,12 @@ window.addEventListener('pointerdown', () => sound.unlock(), { once: false });
 
 $('start-btn').addEventListener('click', () => startGame());
 $('again-btn').addEventListener('click', () => startGame());
-$('restart-btn').addEventListener('click', () => startGame());
+$('restart-btn').addEventListener('click', () => startGame(game.tour));
+for (const el of document.querySelectorAll('.tour-btn')) el.addEventListener('click', () => startGame(true));
+for (const el of document.querySelectorAll('.light-btn')) el.addEventListener('click', () => toggleDusk());
+$('pause-hud').addEventListener('click', () => togglePause());
+$('photo-btn').addEventListener('click', () => togglePhoto());
+$('photo-exit').addEventListener('click', () => togglePhoto(false));
 $('resume-btn').addEventListener('click', () => togglePause());
 ui.mute.addEventListener('click', () => {
   sound.toggleMute();
@@ -1074,12 +1151,16 @@ function playStep(dt) {
     if (game.chainT <= 0) game.chain = 0;
   }
 
-  game.time -= dt;
   game.elapsed += dt;
-  if (game.time <= 0) {
-    game.time = 0;
-    gameOver();
-    return boosting;
+  if (game.tour) {
+    game.tourDist += vehicle.speed * dt;
+  } else {
+    game.time -= dt;
+    if (game.time <= 0) {
+      game.time = 0;
+      gameOver();
+      return boosting;
+    }
   }
 
   // Region ambience (wind, market, lake water, birds), checked twice a second
@@ -1095,7 +1176,15 @@ function playStep(dt) {
   const heavy = curDef.stats.mass >= 2.3; // trucks and buses push cars aside and lose less time
   const rawHits = traffic.update(dt, vehicle.x, vehicle.z, vehicle.speed, heavy);
   const hits = air.h > 1.2 ? [] : rawHits; // flying over a car does not count as a hit
-  if (hits.length && crashCool <= 0) {
+  if (hits.length && crashCool <= 0 && game.tour) {
+    // Tour: a light bump, no time or coins lost
+    crashCool = CRASH_COOLDOWN;
+    const h = hits[0];
+    vehicle.bump(h.x, h.z, 0.4);
+    shake = 0.4;
+    sound.crash();
+    toast('Halki si takkar. Koi nuksan nahi, aaram se chalo', 1.6);
+  } else if (hits.length && crashCool <= 0) {
     crashCool = CRASH_COOLDOWN;
     const h = hits[0];
     const lost = heavy ? CRASH_TIME * 0.4 : CRASH_TIME;
@@ -1128,7 +1217,7 @@ function playStep(dt) {
     }
   }
   // Police: they come after a while in a round, if there is still time left
-  if (!chase.on && !air.on && policeCar && game.elapsed > chase.nextAt && game.time > 25) startChase();
+  if (!game.tour && !chase.on && !air.on && policeCar && game.elapsed > chase.nextAt && game.time > 25) startChase();
   if (chase.on) updateChase(dt);
 
   // Coins
@@ -1160,7 +1249,7 @@ function playStep(dt) {
   }
   // Timed checkpoints across the main loop, in any direction
   for (const c of world.checks) {
-    if (c.passed) continue;
+    if (c.passed || game.tour) continue;
     const dx = c.x - vehicle.x;
     const dz = c.z - vehicle.z;
     if (dx * dx + dz * dz < CHECK_RADIUS * CHECK_RADIUS) {
@@ -1175,7 +1264,7 @@ function playStep(dt) {
   // Pickup and drop-off at the marked disc
   const stop = world.stops[game.cursor];
   const sd = Math.hypot(stop.cx - vehicle.x, stop.cz - vehicle.z);
-  if (sd < STOP_RADIUS) {
+  if (!game.tour && sd < STOP_RADIUS) {
     if (stop.type === 'pickup' && !game.carrying) {
       game.carrying = true;
       game.parcel = pickParcel();
@@ -1217,7 +1306,7 @@ function playStep(dt) {
     toast('Express late ho gaya, tip nahi milega', 2.4);
   }
   game.score += vehicle.speed * dt * 0.02;
-  checkMissions();
+  if (!game.tour) checkMissions();
 
   // Dust from the back wheels on dirt or road when moving fast enough
   game.dustT -= dt;
@@ -1241,8 +1330,15 @@ function updateHUD(dt, boosting) {
   const fz = onFoot ? foot.z : vehicle.z;
   const fh = onFoot ? footYaw : vehicle.heading;
   const spd = onFoot ? 0 : vehicle.speed;
-  ui.time.textContent = Math.ceil(game.time);
-  ui.time.classList.toggle('low', game.time < 15);
+  if (game.tour) {
+    ui.timeLabel.textContent = 'Safar (km)';
+    ui.time.textContent = (game.tourDist / 1000).toFixed(2);
+    ui.time.classList.remove('low');
+  } else {
+    ui.timeLabel.textContent = 'Samay';
+    ui.time.textContent = Math.ceil(game.time);
+    ui.time.classList.toggle('low', game.time < 15);
+  }
   ui.score.textContent = Math.floor(game.score);
   ui.best.textContent = Math.floor(best);
   ui.deliv.textContent = game.deliveries;
@@ -1250,14 +1346,16 @@ function updateHUD(dt, boosting) {
   ui.parcel.textContent = parcelLabel();
   ui.boost.style.width = game.boost.toFixed(1) + '%';
   ui.boost.classList.toggle('active', boosting);
-  const tgt = world.stops[game.cursor];
+  // The tour compass points to the nearest spot not seen yet; otherwise it points to the parcel stop
+  const spot = game.tour && landmarks ? landmarks.nextFrom(fx, fz) : null;
+  const tgt = game.tour ? { cx: spot ? spot.x : fx, cz: spot ? spot.z : fz } : world.stops[game.cursor];
   const dx = tgt.cx - fx;
   const dz = tgt.cz - fz;
   const bearing = (Math.atan2(dx, dz) - fh) * (180 / Math.PI);
   ui.arrow.style.transform = 'rotate(' + bearing.toFixed(1) + 'deg)';
   const dist = Math.hypot(dx, dz);
   ui.dist.textContent = dist > 1000 ? (dist / 1000).toFixed(1) + ' km' : Math.round(dist) + ' m';
-  ui.target.textContent = game.carrying ? 'Drop point' : 'Pickup point';
+  ui.target.textContent = game.tour ? (spot ? 'Agli jagah: ' + spot.name : 'Sab jagah dekh li') : (game.carrying ? 'Drop point' : 'Pickup point');
   world.drawMinimap(mmCtx, fx, fz, fh, tgt.cx, tgt.cz, now / 1000);
   if (msgTimer > 0) {
     msgTimer -= dt;
@@ -1756,6 +1854,7 @@ function frame(stamp) {
   if (state === 'play') {
     boosting = playStep(dt);
     if (state === 'play') updateHUD(dt, boosting);
+    tourTick();
     updatePrompt();
   } else if (state === 'title') {
     vehicle.heading += dt * 0.35;
@@ -1882,6 +1981,7 @@ window.addEventListener('resize', onResize);
 loadAll()
   .then((assets) => {
     setupWorld(assets);
+    toggleDusk(localStorage.getItem('rr-dusk') === '1');
     vehGLTFs = assets.vehicleGLTFs;
     setVehicle(owned.includes(vehSel) ? vehSel : 'rickshaw');
     // Start the car on the first road sample, facing along the road
@@ -1924,6 +2024,8 @@ loadAll()
       roomPoints: () => (inside ? inside.inter.points : null),
       footStep: (dt) => footStep(dt), // the real per-frame on-foot step, for the QA walk
       railway: () => railway, // train and station state, for the QA run
+      landmarks: () => landmarks, gameState: () => game, togglePhoto, toggleDusk, isDusk: () => duskOn, isPhoto: () => photoOn,
+      sunLight: () => sunLight, lightNow: () => ({ sun: sunLight.intensity, hemi: hemiLight.intensity, env: scene.environmentIntensity, exp: renderer.toneMappingExposure }),
       setFootYaw: (v) => { footYaw = v; footDragT = 1e9; }, // hold the camera yaw still for the QA walk
       houses: () => (world.houses || []).filter((h) => h.kind === 'house').map((h) => ({ x: +h.x.toFixed(2), z: +h.z.toFixed(2), rot: h.rot, doorX: +h.doorX.toFixed(2), doorZ: +h.doorZ.toFixed(2) })),
       enterNear: () => { const h = houseAt(foot.x, foot.z); if (h) enterHouse(h); return h ? true : false; },

@@ -16,7 +16,7 @@ export class Input {
     this.touch = { left: false, right: false, gas: false, brake: false, boost: false, drift: false, run: false };
     this.jumpQ = false; // a jump was pressed since the last takeJump()
     this.stick = { x: 0, y: 0 }; // on-screen joystick for walking, -1..1
-    this.onAction = null; // called with 'restart' | 'mute' | 'pause' | 'enter' | 'horn' | 'use'
+    this.onAction = null; // called with 'restart' | 'mute' | 'pause' | 'photo' | 'enter' | 'horn' | 'use'
     window.addEventListener('keydown', (e) => {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       if (e.code === 'Space' && !e.repeat) this.jumpQ = true;
@@ -24,7 +24,8 @@ export class Input {
       this.keys.add(e.code);
       if (e.code === 'KeyR' && this.onAction) this.onAction('restart');
       if (e.code === 'KeyM' && this.onAction) this.onAction('mute');
-      if ((e.code === 'KeyP' || e.code === 'Escape') && this.onAction) this.onAction('pause');
+      if (e.code === 'KeyP' && this.onAction) this.onAction('photo');
+      if (e.code === 'Escape' && this.onAction) this.onAction('pause');
       if (e.code === 'Enter' && this.onAction) this.onAction('enter');
       if (e.code === 'KeyH' && this.onAction) this.onAction('horn');
     });

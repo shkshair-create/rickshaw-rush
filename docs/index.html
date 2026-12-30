@@ -38,6 +38,8 @@
       <div class="brand big">Rickshaw Rush</div>
       <p class="tag">Pahadon aur gaaon ke raaste se parcel pahunchao. Samay khatam hone se pehle.</p>
       <button id="start-btn" class="btn primary">Shuru karo</button>
+      <button class="btn tour-btn">Lambi drive (tour): bina samay ke ghoomo</button>
+      <button class="btn light-btn">Shaam ka rang: band</button>
       <div class="garage">
         <div class="garage-head"><span class="label">Gaadi chuno</span> <span class="garage-coins">Coins: <b id="hud-coins-title">0</b></span></div>
         <div id="veh-title" class="vgrid"></div>
@@ -46,9 +48,10 @@
       </div>
       <div class="keys">
         <span>Keyboard: Arrow keys ya WASD se chalao. Space ya Shift dabake rakho to drift (phisalna), B se nitro boost, R se restart</span>
-        <span>H se horn, P ya Esc se pause. Hawa mein ramp par up/down se flip karo, left/right se spin. Phone: neeche ke buttons se chalao, Drift, Boost aur Brake bhi wahin hain</span>
+        <span>H se horn, Esc se pause, P se photo mode (HUD chhup jaata hai, dobara P se wapas). Hawa mein ramp par up/down se flip karo, left/right se spin. Phone: neeche ke buttons se chalao, Drift, Boost aur Brake bhi wahin hain</span>
         <span>Gaadi chunne ke liye garage mein card dabao. Naye gaadi coins se khul jaate hain.</span>
         <span>Gaadi se utarne ke liye E (phone: Utaro). Station par gaadi ruke to E se train mein chadho, phir E se utro.</span>
+        <span>Lambi drive mein koi samay ya score nahi. Bus adda, pani ki tanki, railway station, jheel, pahad aur bazaar par guide note aata hai.</span>
       </div>
     </div>
   </div>
@@ -61,22 +64,24 @@
         <div id="hud-coins" class="value">0</div>
       </div>
       <div class="stat">
-        <div class="label">Samay</div>
+        <div id="time-label" class="label">Samay</div>
         <div id="hud-time" class="value big">120</div>
       </div>
-      <div class="stat">
+      <div class="stat hide-tour">
         <div class="label">Score</div>
         <div id="hud-score" class="value">0</div>
       </div>
-      <div class="stat">
+      <div class="stat hide-tour">
         <div class="label">Best</div>
         <div id="hud-best" class="value">0</div>
       </div>
-      <div class="stat">
+      <div class="stat hide-tour">
         <div class="label">Deliveries</div>
         <div id="hud-deliv" class="value">0</div>
       </div>
       <button id="mute-btn" class="mini">Sound on</button>
+      <button id="pause-hud" class="mini">Pause</button>
+      <button id="photo-btn" class="mini">Photo</button>
     </div>
     <div id="msg" class="toast"></div>
     <div id="parcel" class="parcel"></div>
@@ -118,6 +123,9 @@
     </div>
   </div>
 
+  <!-- Photo mode exit (shown only in photo mode, the HUD is hidden then) -->
+  <button id="photo-exit" class="mini photo-exit">Photo band karo</button>
+
   <!-- Prompt near a vehicle ("Press E to enter") -->
   <div id="prompt" class="prompt hidden"></div>
 
@@ -132,6 +140,8 @@
         <div id="veh-pause" class="vgrid"></div>
       </div>
       <button id="pause-mute" class="btn">Sound on</button>
+      <button class="btn tour-btn">Lambi drive (tour)</button>
+      <button class="btn light-btn">Shaam ka rang: band</button>
       <button id="restart-btn" class="btn">Restart</button>
     </div>
   </div>

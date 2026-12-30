@@ -6,7 +6,7 @@ Play it at https://shkshair-create.github.io/rickshaw-rush/
 
 ## Controls
 
-- Keyboard: Arrow keys or WASD to drive, Space or Shift to drift (hold while turning to slide round corners), B for nitro boost, H for horn, R to restart, P or Esc to pause, M to mute.
+- Keyboard: Arrow keys or WASD to drive, Space or Shift to drift (hold while turning to slide round corners), B for nitro boost, H for horn, R to restart, Esc to pause, P for photo mode (hides the HUD and the touch buttons; press P or the "Photo band karo" button to come back), M to mute.
 - In the air after a ramp: Up (gas) tips the nose up, Down (brake) tips it down, Left and Right roll the body. Flips and rolls score points.
 - Phone: on-screen buttons at the bottom (left, right, gas, brake, drift, boost, horn).
 
@@ -22,7 +22,22 @@ Press E (phone: the Utaro / Baitho button) to get out of the rickshaw. Your char
 - Houses, shops, bus shelters, lamps and the river's bridges block the way on foot. Interiors are in the village houses (walk through the door).
 - Railway: a single line runs across the western plain, with a level crossing on the main road, a station with a platform, canopy and ticket office, and a depot at each end. The train runs back and forth and stops at the station in both directions for about 16 seconds. While it is stopped at the platform, stand by a carriage door and press E to board (phone: the Baitho button). Drag to look out of the window. Press E again to get off on the platform. Do not stand on the line when a carriage comes past.
 - Rough spots on the railway: the level-crossing barrier is for show and does not stop road traffic; the train is built in code (no free train model), so it is blocky; the carriage floor sits a little below the platform edge.
+- Bus station: on the western side of the map, with a concrete apron, two bus bays, two parked buses, two glass shelters with benches, a timetable board (route names only, no times) and lamp posts. It sits about 24 m off the nearest road. The buses are the built-in bus model, so they are blocky.
+- Water station: beside the river, away from the village. A concrete pad, a water tank on legs with pipes to a pump house, and a tap stand. It is built in code, so it is simple boxes and cylinders.
 - Rough spots: the camera can clip into house walls when you stand very close to them, and ramps are not solid on foot.
+
+## Long drive (tour)
+
+Press the "Lambi drive (tour)" button on the title or pause screen. In the tour there is no timer, no score and no deliveries, so you can drive around and enjoy the map. The top bar shows the distance driven (km) and the compass points to the next place you have not visited.
+
+- Six spots have a gold pole, a ring on the ground and a name tag: Jheel (the lake), Pani Tanki (water station), Station (railway), Bus Adda (bus station), Pahad (the mountain top) and Bazaar (the market town).
+- When the car or your character comes within about 25 m of a spot, a short guide note in Hinglish shows once. After all six, a note says you have seen everything, and you can keep driving.
+- Traffic bumps in the tour cost no time or coins; they only shake the screen a little. Police chases and checkpoints are off in the tour.
+- Rough spots: the guide notes are short text, not spoken; the spots are marked only by a ring and a name tag; the Pahad spot is a long drive up the mountain road.
+
+## Day and dusk
+
+The "Shaam ka rang" button (title and pause screens) switches between the day light and a dusk light: a warmer low sun, a darker blue-orange sky, a pinker fog, a lower exposure and stronger headlight glows. The choice is kept in the browser (localStorage). This is a colour and light change on the same sky, not a new sky model; the sky picture stays the same.
 
 ## Play rules
 
@@ -38,6 +53,7 @@ Press E (phone: the Utaro / Baitho button) to get out of the rickshaw. Your char
 - Close calls: pass a traffic car closely without touching it for points and boost.
 - Police chase: after the first minute or so, a police car starts behind you. Get 120 metres ahead to lose it (coins and score). If it catches you, you lose time and coins. It gives up after 45 seconds.
 - Missions: a goal chain on the left of the screen (first delivery, a jump, a drift, two stunts, three close calls, a police escape, three deliveries). Each one pays coins.
+- Tour (long drive): no timer, no score and no missions. See the Long drive section.
 
 ## Vehicles
 

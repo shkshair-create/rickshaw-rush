@@ -196,3 +196,24 @@ html, body {
   .touch:not(.foot) .pad.left { gap: 8px; }
   .touch:not(.foot) .pad.right { flex-wrap: wrap; justify-content: flex-end; max-width: 232px; gap: 6px 10px; }
 }
+
+/* Long drive (tour): no timer or score, so those stats and the cargo panels are hidden */
+body.tour .hide-tour,
+body.tour #parcel,
+body.tour #missions { display: none !important; }
+
+/* Photo mode: only the scene is shown. The touch layer, prompts and HUD go away, and an exit button stays */
+body.photo .hud,
+body.photo .touch,
+body.photo .prompt,
+body.photo #msg { display: none !important; }
+.photo-exit {
+  display: none;
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 5;
+  pointer-events: auto;
+}
+body.photo .photo-exit { display: block; }
