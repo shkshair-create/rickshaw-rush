@@ -6,8 +6,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { N, L, nearest, groundY, at, idxGap } from './track.js';
-import { buildWorld, emitDust, updateDust, STOP_FRACS, CHECK_COUNT } from './world.js';
+import { nearest, groundY, at, MAIN_COUNT } from './track.js';
+import { buildWorld, emitDust, updateDust, RACING_NAMES, CHECK_COUNT } from './world.js';
 import { Vehicle } from './vehicle.js';
 import { Input } from './input.js';
 import { Sound } from './audio.js';
@@ -16,10 +16,16 @@ const NATURE = [
   'tree_default', 'tree_oak', 'tree_pineRoundA', 'tree_pineTallA', 'tree_fat', 'tree_pineSmallA',
   'plant_bushLarge', 'rock_largeA', 'rock_tallA', 'grass_leafsLarge',
 ];
-const ROUND_TIME = 90;
-const DELIVERY_BONUS_TIME = 20;
-const CHECK_BONUS_TIME = 8;
+const ROUND_TIME = 120;
+const DELIVERY_BONUS_TIME = 35;
+const CHECK_BONUS_TIME = 10;
+const CHECK_RADIUS = 22;
+const STOP_RADIUS = 16;
+const PAD_RADIUS = 4.5;
 const MODEL_YAW = 0; // rotation so the rickshaw faces the direction of travel
+const SKY_R = 880; // sky dome radius, kept inside the camera far plane
+const FOG_NEAR = 160;
+const FOG_FAR = 540;
 
 const $ = (id) => document.getElementById(id);
 const ui = {
@@ -29,12 +35,13 @@ const ui = {
   boost: $('boost-fill'), msg: $('msg'), arrow: $('arrow'), dist: $('arrow-dist'), target: $('target-label'),
   overScore: $('over-score'), overBest: $('over-best'), overDeliv: $('over-deliv'), overNote: $('over-note'),
   speed: $('speedlines'), touch: $('touch'), canvasWrap: $('scene'), mute: $('mute-btn'),
+  minimap: $('minimap'),
 };
+const mmCtx = ui.minimap.getContext('2d');
 
 const sound = new Sound();
 const input = new Input();
 let state = 'loading'; // loading | title | play | paused | over
-let paused = false;
 let msgTimer = 0;
 
 // ---- Renderer ----
@@ -49,8 +56,8 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 ui.canvasWrap.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xe3c7a0, 260, 1000);
-const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.3, 1400);
+scene.fog = new THREE.Fog(0xe9c896, FOG_NEAR, FOG_FAR);
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.3, 960);
 
 const composer = new EffectComposer(renderer);
 composer.setPixelRatio(PR);
@@ -62,7 +69,7 @@ composer.addPass(new OutputPass());
 
 // ---- Loading ----
 let loaded = 0;
-const TOTAL = 1 + 1 + NATURE.length + 9; // hdr, rickshaw, props, texture maps
+const TOTAL = 1 + 1 + NATURE.length + RACING_NAMES.length + 9; // hdr, rickshaw, nature, racing, texture maps
 const manager = new THREE.LoadingManager();
 function bumpProgress(label) {
   loaded++;
@@ -120,6 +127,10 @@ async function loadAll() {
   for (const name of NATURE) {
     natureGLBs[name] = await loadGLB('assets/models/nature/' + name + '.glb');
   }
+  const racingGLTFs = {};
+  for (const name of RACING_NAMES) {
+    racingGLTFs[name] = await loadGLB('assets/models/racing/' + name + '.gltf');
+  }
   return {
     hdr,
     rickshaw,
@@ -128,7 +139,7 @@ async function loadAll() {
       asphalt: { map: asphMap, normal: asphNormal, rough: asphRough },
       mud: { map: mudMap, normal: mudNormal, rough: mudRough },
     },
-    models: { nature: natureGLBs },
+    models: { nature: natureGLBs, racing: racingGLTFs },
   };
 }
 
@@ -147,11 +158,12 @@ function setupWorld(assets) {
   scene.environment = env;
   // Sky dome: warm horizon fading to dusk blue (the HDR stays for reflections and light)
   skyDome = new THREE.Mesh(
-    new THREE.SphereGeometry(1300, 32, 16),
+    new THREE.SphereGeometry(SKY_R, 32, 16),
     new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
-      uniforms: { top: { value: new THREE.Color(0x3c5878) }, horizon: { value: new THREE.Color(0xf2c99a) } },
+      fog: false,
+      uniforms: { top: { value: new THREE.Color(0x3c5878) }, horizon: { value: new THREE.Color(0xe9c896) } },
       vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
       fragmentShader: 'uniform vec3 top; uniform vec3 horizon; varying vec3 vDir; void main(){ float h = clamp(vDir.y * 2.2, 0.0, 1.0); gl_FragColor = vec4(mix(horizon, top, pow(h, 0.55)), 1.0); }',
     })
@@ -224,6 +236,7 @@ const game = {
   boost: 40,
   prevI: 0,
   coinsGot: 0,
+  checksGot: 0,
   dustT: 0,
   elapsed: 0,
 };
@@ -248,6 +261,7 @@ function startGame() {
   game.cursor = 0;
   game.boost = 40;
   game.coinsGot = 0;
+  game.checksGot = 0;
   game.elapsed = 0;
   game.prevI = start.i;
   state = 'play';
@@ -324,62 +338,53 @@ function playStep(dt) {
   if (game.time <= 0) {
     game.time = 0;
     gameOver();
-    return;
+    return boosting;
   }
 
-  const cur = nearest(vehicle.x, vehicle.z);
-  if (cur.i >= 0) {
-    // Coins
-    for (const c of world.coins) {
-      if (c.taken) continue;
-      const dx = c.x - vehicle.x;
-      const dz = c.z - vehicle.z;
-      if (dx * dx + dz * dz < 2.8 * 2.8) {
-        c.taken = true;
-        game.score += 10;
-        game.coinsGot++;
-        game.boost = Math.min(100, game.boost + 3);
-        sound.coin();
-      }
+  // Coins
+  for (const c of world.coins) {
+    if (c.taken) continue;
+    const dx = c.x - vehicle.x;
+    const dz = c.z - vehicle.z;
+    if (dx * dx + dz * dz < 2.8 * 2.8) {
+      c.taken = true;
+      game.score += 10;
+      game.coinsGot++;
+      game.boost = Math.min(100, game.boost + 3);
+      sound.coin();
     }
-    // Boost pads
-    for (const p of world.pads) {
-      p.cool = Math.max(0, p.cool - dt);
-      if (p.cool > 0) continue;
-      const dx = p.x - vehicle.x;
-      const dz = p.z - vehicle.z;
-      if (dx * dx + dz * dz < 4.5 * 4.5 && idxGap(cur.i, p.i) < 12) {
-        p.cool = 2.5;
-        game.boost = Math.min(100, game.boost + 35);
-        toast('Boost pad! Meter bhar gaya', 1.2);
-        sound.blip(300, 900, 0.3, 0.12);
-      }
-    }
-    // Timed checkpoints (crossing a gate in the driving direction)
-    const dif = (cur.i - game.prevI + N) % N;
-    if (dif > 0 && dif < N / 2) {
-      for (const c of world.checks) {
-        if (c.passed) continue;
-        const gap = (c.i - game.prevI + N) % N;
-        if (gap > 0 && gap <= dif) {
-          const dx = c.x - vehicle.x;
-          const dz = c.z - vehicle.z;
-          if (dx * dx + dz * dz < 30 * 30) {
-            c.passed = true;
-            game.time += CHECK_BONUS_TIME;
-            game.score += 25;
-            toast('Checkpoint! +' + CHECK_BONUS_TIME + ' second', 1.8);
-            sound.checkpoint();
-          }
-        }
-      }
-    }
-    game.prevI = cur.i;
   }
-  // Pickup and drop-off
+  // Boost pads on the main loop
+  for (const p of world.pads) {
+    p.cool = Math.max(0, p.cool - dt);
+    if (p.cool > 0) continue;
+    const dx = p.x - vehicle.x;
+    const dz = p.z - vehicle.z;
+    if (dx * dx + dz * dz < PAD_RADIUS * PAD_RADIUS) {
+      p.cool = 2.5;
+      game.boost = Math.min(100, game.boost + 35);
+      toast('Boost pad! Meter bhar gaya', 1.2);
+      sound.blip(300, 900, 0.3, 0.12);
+    }
+  }
+  // Timed checkpoints across the main loop, in any direction
+  for (const c of world.checks) {
+    if (c.passed) continue;
+    const dx = c.x - vehicle.x;
+    const dz = c.z - vehicle.z;
+    if (dx * dx + dz * dz < CHECK_RADIUS * CHECK_RADIUS) {
+      c.passed = true;
+      game.checksGot++;
+      game.time += CHECK_BONUS_TIME;
+      game.score += 25;
+      toast('Checkpoint! +' + CHECK_BONUS_TIME + ' second', 1.8);
+      sound.checkpoint();
+    }
+  }
+  // Pickup and drop-off at the marked disc
   const stop = world.stops[game.cursor];
-  const sd = Math.hypot(stop.x - vehicle.x, stop.z - vehicle.z);
-  if (sd < 16) {
+  const sd = Math.hypot(stop.cx - vehicle.x, stop.cz - vehicle.z);
+  if (sd < STOP_RADIUS) {
     if (stop.type === 'pickup' && !game.carrying) {
       game.carrying = true;
       game.cursor = (game.cursor + 1) % world.stops.length;
@@ -421,13 +426,14 @@ function updateHUD(dt, boosting) {
   ui.boost.style.width = game.boost.toFixed(1) + '%';
   ui.boost.classList.toggle('active', boosting);
   const tgt = world.stops[game.cursor];
-  const dx = tgt.x - vehicle.x;
-  const dz = tgt.z - vehicle.z;
+  const dx = tgt.cx - vehicle.x;
+  const dz = tgt.cz - vehicle.z;
   const bearing = (Math.atan2(dx, dz) - vehicle.heading) * (180 / Math.PI);
   ui.arrow.style.transform = 'rotate(' + bearing.toFixed(1) + 'deg)';
   const dist = Math.hypot(dx, dz);
   ui.dist.textContent = dist > 1000 ? (dist / 1000).toFixed(1) + ' km' : Math.round(dist) + ' m';
   ui.target.textContent = game.carrying ? 'Drop point' : 'Pickup point';
+  world.drawMinimap(mmCtx, vehicle.x, vehicle.z, vehicle.heading, tgt.cx, tgt.cz, now / 1000);
   if (msgTimer > 0) {
     msgTimer -= dt;
     if (msgTimer <= 0) ui.msg.classList.remove('show');
@@ -499,24 +505,22 @@ function updateCamera(dt, boosting, turntableT) {
 // ---- Main loop ----
 let last = performance.now();
 let t = 0;
+let now = 0;
 let frameCount = 0;
 let fpsStart = performance.now();
 window.__fps = 0;
 
-function frame(now) {
-  const dt = Math.min(0.033, (now - last) / 1000);
-  last = now;
+function frame(stamp) {
+  now = stamp;
+  const dt = Math.min(0.033, (stamp - last) / 1000);
+  last = stamp;
   t += dt;
   let boosting = false;
   if (state === 'play') {
     boosting = playStep(dt);
     if (state === 'play') updateHUD(dt, boosting);
-  } else if (state === 'over' || state === 'title' || state === 'loading') {
-    // Car rests on the start line; turntable spin on title
-    if (state === 'title') vehicle.heading += dt * 0.35;
-  }
-  if (state === 'paused') {
-    // nothing moves while paused
+  } else if (state === 'title') {
+    vehicle.heading += dt * 0.35;
   }
   if (state !== 'loading') {
     const g = groundY(vehicle.x, vehicle.z);
@@ -538,11 +542,11 @@ function frame(now) {
   composer.render();
 
   frameCount++;
-  const wall = now - fpsStart;
+  const wall = stamp - fpsStart;
   if (wall >= 1000) {
     window.__fps = Math.round((frameCount * 1000) / wall);
     frameCount = 0;
-    fpsStart = now;
+    fpsStart = stamp;
   }
   requestAnimationFrame(frame);
 }
@@ -573,7 +577,10 @@ loadAll()
       last = n;
       frame(n);
     });
-    window.__rr = { startGame, input, vehicle, game, get state() { return state; }, world, toast, gl: renderer.info, setPaused: togglePause };
+    window.__rr = {
+      startGame, input, vehicle, game, get state() { return state; }, world, toast, gl: renderer.info,
+      setPaused: togglePause, checks: CHECK_COUNT, mainCount: MAIN_COUNT,
+    };
   })
   .catch((err) => {
     ui.loadText.textContent = 'Game load nahi hua. Page refresh karke dekho.';

@@ -1,81 +1,188 @@
-// Track layout, height field and fast "nearest point on road" lookup.
-// The road is a closed loop of about 1.7 km through rolling hills.
+// Map heights and the road network. Everything comes from fixed seeds, so every visit
+// rebuilds the same world. Roads are polylines (one main loop plus branches and a town ring)
+// sampled every 4 m. nearest() finds the closest sample through a grid.
 import * as THREE from 'three';
 
-export const N = 1200; // road samples around the loop
 export const ROAD_HALF = 3.5; // half width of the asphalt in metres
-const GRID_ORIGIN = -600;
-const GRID_CELL = 8;
-const GRID_N = 150;
-const STAMP = 24; // samples are registered in every cell within this many metres
+export const WATER_Y = -1.0; // lake surface height
+export const SPACING = 4; // metres between road samples
+export const MAP_CX = -100; // minimap centre in world metres
+export const MAP_CZ = -100;
+export const MAP_HALF = 1450; // minimap half extent in metres
 
-export function hills(x, z) {
-  return (
-    14 * Math.sin(0.006 * x + 0.4) * Math.cos(0.007 * z - 0.6) +
-    7 * Math.sin(0.017 * x - 0.011 * z + 1.1) +
-    3 * Math.sin(0.045 * z + 0.3) * Math.cos(0.031 * x)
-  );
-}
+// Regions: a soft circle each. The name is shown on the minimap.
+export const REGIONS = {
+  village: { x: 760, z: 40, r: 280, name: 'Gaon' },
+  forest: { x: -1150, z: 120, r: 430, name: 'Jangal' },
+  mountain: { x: 150, z: -950, r: 380, name: 'Pahad' },
+  town: { x: 1080, z: -330, r: 250, name: 'Bazaar' },
+  lake: { x: 430, z: 1000, r: 230, name: 'Jheel' },
+};
+export const LAKE = { x: 430, z: 1000, r: 205 };
+export const SUMMIT = { x: 150, z: -1010 };
+export const TOWN = { x: 1080, z: -330, ring: 120 };
 
-function smooth(a, b, x) {
+function smooth01(a, b, x) {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 }
 
-// Closed centripetal spline through hand-placed points (wobbly ellipse).
-const ctrl = [];
-const CP = 16;
-for (let i = 0; i < CP; i++) {
-  const a = (i / CP) * Math.PI * 2;
-  const r = 270 + 55 * Math.sin(3 * a + 0.7) + 28 * Math.cos(5 * a + 0.2);
-  ctrl.push(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r * 0.82));
+// Seeded value noise, returns 0..1.
+function hash(ix, iz, seed) {
+  let h = Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(seed, 1442695041);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
 }
-const curve = new THREE.CatmullRomCurve3(ctrl, true, 'centripetal');
-const pts = curve.getSpacedPoints(N);
-export const L = curve.getLength();
-
-export const sx = new Float32Array(N);
-export const sz = new Float32Array(N);
-export const sy = new Float32Array(N);
-export const tx = new Float32Array(N);
-export const tz = new Float32Array(N);
-export const sd = new Float32Array(N); // distance along the road from sample 0
-
-for (let i = 0; i < N; i++) {
-  sx[i] = pts[i].x;
-  sz[i] = pts[i].z;
+function vnoise(x, z, seed) {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fz = z - iz;
+  const u = fx * fx * (3 - 2 * fx);
+  const v = fz * fz * (3 - 2 * fz);
+  const a = hash(ix, iz, seed);
+  const b = hash(ix + 1, iz, seed);
+  const c = hash(ix, iz + 1, seed);
+  const d = hash(ix + 1, iz + 1, seed);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
-for (let i = 0; i < N; i++) {
-  const j = (i + 1) % N;
-  const k = (i - 1 + N) % N;
-  const dx = sx[j] - sx[k];
-  const dz = sz[j] - sz[k];
-  const len = Math.hypot(dx, dz) || 1;
-  tx[i] = dx / len;
-  tz[i] = dz / len;
-  sy[i] = hills(sx[i], sz[i]);
-  sd[i] = (i / N) * L;
+export function fbm(x, z, seed) {
+  return 0.55 * vnoise(x, z, seed) + 0.3 * vnoise(x * 2.03, z * 2.03, seed + 7) + 0.15 * vnoise(x * 4.1, z * 4.1, seed + 13);
+}
+function gauss(x, z, cx, cz, s) {
+  const dx = x - cx;
+  const dz = z - cz;
+  return Math.exp(-(dx * dx + dz * dz) / (2 * s * s));
+}
+
+// Terrain height before roads are cut in. Rolling land, a mountain in the north and a lake bowl in the south.
+export function baseHeight(x, z) {
+  let h = 10 * (fbm(x / 240, z / 240, 3) - 0.5) + 3 * Math.sin(x / 170) * Math.cos(z / 210);
+  const m = gauss(x, z, SUMMIT.x, SUMMIT.z, 190);
+  h += 118 * m + 30 * (fbm(x / 70, z / 70, 11) - 0.5) * smooth01(0.05, 0.4, m);
+  const dl = Math.hypot(x - LAKE.x, z - LAKE.z);
+  const bowl = smooth01(240, 175, dl);
+  const bowlH = -4 - 1.5 * (1 - smooth01(0, LAKE.r, dl));
+  h = h * (1 - bowl) + bowlH * bowl;
+  return h;
+}
+
+// ---- Road network ----
+const SX = [];
+const SZ = [];
+const SR = []; // road id per sample
+const SD = []; // distance along the road from its first sample
+const roads = []; // { name, kind, closed, start, n, len }
+
+function addRoad(name, kind, pts, closed) {
+  const vecs = pts.map(([x, z]) => new THREE.Vector3(x, 0, z));
+  const curve = new THREE.CatmullRomCurve3(vecs, closed, 'centripetal');
+  const len = curve.getLength();
+  const count = Math.max(8, Math.round(len / SPACING));
+  const sp = curve.getSpacedPoints(count);
+  const n = closed ? count : count + 1;
+  const start = SX.length;
+  const id = roads.length;
+  for (let k = 0; k < n; k++) {
+    SX.push(sp[k].x);
+    SZ.push(sp[k].z);
+    SR.push(id);
+    SD.push((k * len) / count);
+  }
+  roads.push({ name, kind, closed, start, n, len });
+}
+
+// Main loop: wobbly ellipse around the origin. Sample 0 is the start, on the east side (village).
+const LOOP = [];
+for (let i = 0; i < 18; i++) {
+  const a = (i / 18) * Math.PI * 2;
+  const r = 640 + 70 * Math.sin(2 * a + 0.6) + 45 * Math.cos(3 * a + 1.1);
+  LOOP.push([Math.cos(a) * r * 1.12, Math.sin(a) * r * 0.92]);
+}
+addRoad('loop', 'main', LOOP, true);
+addRoad('forest', 'branch', [[-738, 0], [-950, 60], [-1200, -40], [-1380, 120], [-1290, 300]], false);
+addRoad('mountain', 'branch', [[0, -515], [-40, -640], [60, -820], [130, -950], [170, -1040], [150, -1120]], false);
+addRoad('town-in', 'branch', [[630, -299], [800, -330], [960, -330]], false);
+const ring = [];
+for (let i = 0; i < 8; i++) {
+  const a = (i / 8) * Math.PI * 2;
+  ring.push([TOWN.x + Math.cos(a) * TOWN.ring, TOWN.z + Math.sin(a) * TOWN.ring]);
+}
+addRoad('town', 'ring', ring, true);
+addRoad('lake', 'branch', [[0, 589], [120, 650], [260, 710], [380, 770], [400, 800]], false);
+
+export const MAIN_COUNT = roads[0].n; // samples on the main loop (indices 0..MAIN_COUNT-1)
+export const MAIN_LEN = roads[0].len;
+
+const NS = SX.length;
+export const net = {
+  SX: Float32Array.from(SX),
+  SZ: Float32Array.from(SZ),
+  SY: new Float32Array(NS),
+  TX: new Float32Array(NS),
+  TZ: new Float32Array(NS),
+  SR: Int32Array.from(SR),
+  SD: Float32Array.from(SD),
+  roads,
+};
+const { SY, TX, TZ } = net;
+const sx = net.SX;
+const sz = net.SZ;
+
+// Tangents and smoothed heights (a box filter along each road keeps grades gentle).
+const W = 12;
+for (const r of roads) {
+  const raw = new Float32Array(r.n);
+  for (let k = 0; k < r.n; k++) {
+    const i = r.start + k;
+    const nx = r.closed ? r.start + ((k + 1) % r.n) : r.start + Math.min(k + 1, r.n - 1);
+    const pv = r.closed ? r.start + ((k - 1 + r.n) % r.n) : r.start + Math.max(k - 1, 0);
+    const dx = sx[nx] - sx[pv];
+    const dz = sz[nx] - sz[pv];
+    const len = Math.hypot(dx, dz) || 1;
+    TX[i] = dx / len;
+    TZ[i] = dz / len;
+    raw[k] = baseHeight(sx[i], sz[i]);
+  }
+  for (let k = 0; k < r.n; k++) {
+    let sum = 0;
+    let cnt = 0;
+    for (let o = -W; o <= W; o++) {
+      let q = k + o;
+      if (r.closed) q = ((q % r.n) + r.n) % r.n;
+      else if (q < 0 || q >= r.n) continue;
+      sum += raw[q];
+      cnt++;
+    }
+    SY[r.start + k] = sum / cnt;
+  }
 }
 
 // Grid of sample indices so nearest() is cheap.
-const grid = Array.from({ length: GRID_N * GRID_N }, () => []);
-for (let i = 0; i < N; i++) {
+const GRID_ORIGIN = -2200;
+const GRID_CELL = 16;
+const GRID_N = 275;
+const STAMP = 12;
+const grid = new Array(GRID_N * GRID_N);
+for (let i = 0; i < NS; i++) {
   const x0 = Math.floor((sx[i] - STAMP - GRID_ORIGIN) / GRID_CELL);
   const x1 = Math.floor((sx[i] + STAMP - GRID_ORIGIN) / GRID_CELL);
   const z0 = Math.floor((sz[i] - STAMP - GRID_ORIGIN) / GRID_CELL);
   const z1 = Math.floor((sz[i] + STAMP - GRID_ORIGIN) / GRID_CELL);
   for (let cz = Math.max(0, z0); cz <= Math.min(GRID_N - 1, z1); cz++) {
     for (let cx = Math.max(0, x0); cx <= Math.min(GRID_N - 1, x1); cx++) {
-      grid[cz * GRID_N + cx].push(i);
+      const k = cz * GRID_N + cx;
+      (grid[k] || (grid[k] = [])).push(i);
     }
   }
 }
 
-// Returns the nearest road sample index and distance (d = 999 when far away).
+// Nearest road sample index and distance. d = 999 and i = -1 when nothing is registered nearby.
 export function nearest(x, z) {
   const cx = Math.min(GRID_N - 1, Math.max(0, Math.floor((x - GRID_ORIGIN) / GRID_CELL)));
   const cz = Math.min(GRID_N - 1, Math.max(0, Math.floor((z - GRID_ORIGIN) / GRID_CELL)));
   const list = grid[cz * GRID_N + cx];
+  if (!list) return { i: -1, d: 999 };
   let best = Infinity;
   let bi = -1;
   for (let k = 0; k < list.length; k++) {
@@ -92,37 +199,76 @@ export function nearest(x, z) {
   return { i: bi, d: Math.sqrt(best) };
 }
 
-// Ground height: road level on the asphalt, blends into the hills off the road.
-export function groundY(x, z) {
-  const n = nearest(x, z);
-  const h = hills(x, z);
-  if (n.i < 0) return h;
-  const w = smooth(ROAD_HALF + 0.1, 13, n.d);
-  return sy[n.i] * (1 - w) + h * w;
+function nextIdx(i) {
+  const r = roads[SR[i]];
+  const k = i - r.start;
+  if (r.closed) return r.start + ((k + 1) % r.n);
+  return k + 1 < r.n ? i + 1 : i;
+}
+function prevIdx(i) {
+  const r = roads[SR[i]];
+  const k = i - r.start;
+  if (r.closed) return r.start + ((k - 1 + r.n) % r.n);
+  return k > 0 ? i - 1 : i;
 }
 
-// Point, tangent and heading at a sample index (wraps around the loop).
+// Road height at a point, interpolated along the segment that the point projects onto.
+function roadYAt(i, x, z) {
+  const t = (x - sx[i]) * TX[i] + (z - sz[i]) * TZ[i];
+  const j = t >= 0 ? nextIdx(i) : prevIdx(i);
+  if (j === i) return SY[i];
+  const seg = Math.hypot(sx[j] - sx[i], sz[j] - sz[i]) || 1;
+  const f = Math.min(1, Math.abs(t) / seg);
+  return SY[i] + (SY[j] - SY[i]) * f;
+}
+
+// Ground height: road level on the asphalt, blends into the terrain off the road.
+export function groundY(x, z) {
+  const h = baseHeight(x, z);
+  const n = nearest(x, z);
+  if (n.i < 0) return h;
+  const w = smooth01(ROAD_HALF + 0.5, 11, n.d);
+  if (w >= 1) return h;
+  return roadYAt(n.i, x, z) * (1 - w) + h * w;
+}
+
+// Point, tangent and heading at a sample index.
 export function at(i) {
-  const k = ((i % N) + N) % N;
   return {
-    i: k,
-    x: sx[k],
-    y: sy[k],
-    z: sz[k],
-    tx: tx[k],
-    tz: tz[k],
-    heading: Math.atan2(tx[k], tz[k]),
-    s: sd[k],
+    i,
+    x: sx[i],
+    y: SY[i],
+    z: sz[i],
+    tx: TX[i],
+    tz: TZ[i],
+    heading: Math.atan2(TX[i], TZ[i]),
+    s: SD[i],
   };
 }
 
-// Index of the sample closest to a fraction (0..1) of the loop.
-export function indexAt(frac) {
-  return Math.round(((frac % 1) + 1) % 1 * N) % N;
+// Index of a main loop sample at a fraction (0..1) of the loop.
+export function loopIndexAt(frac) {
+  return Math.round((((frac % 1) + 1) % 1) * MAIN_COUNT) % MAIN_COUNT;
 }
 
-// Circular distance in samples between two indices.
-export function idxGap(a, b) {
-  const d = Math.abs(a - b) % N;
-  return Math.min(d, N - d);
+// The region a point belongs to. v below 1 means inside the region's circle.
+export function regionAt(x, z) {
+  let best = 'plains';
+  let bv = Infinity;
+  for (const k in REGIONS) {
+    const r = REGIONS[k];
+    const v = Math.hypot(x - r.x, z - r.z) / r.r;
+    if (v < bv) {
+      bv = v;
+      best = k;
+    }
+  }
+  return { name: bv < 1 ? best : 'plains', v: bv };
+}
+
+export function nextSample(i) {
+  return nextIdx(i);
+}
+export function prevSample(i) {
+  return prevIdx(i);
 }

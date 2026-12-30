@@ -1,6 +1,6 @@
 # Rickshaw Rush
 
-A browser driving game. Drive an auto rickshaw through hills and villages, pick up parcels, deliver them before the timer runs out, and collect coins and boost pads on the way.
+A browser driving game. Drive an auto rickshaw across a fixed-seed open world of about 3 km by 3 km: a village, a forest, a mountain pass, a market town and a lake. Pick up parcels and drop them at the marked points before the 120-second timer runs out. Collect coins, drive through checkpoint gates and use boost pads on the way. The minimap shows the roads, the regions and the next target.
 
 Play it at https://shkshair-create.github.io/rickshaw-rush/
 
@@ -8,6 +8,8 @@ Play it at https://shkshair-create.github.io/rickshaw-rush/
 
 - Keyboard: Arrow keys or WASD to drive, Space for boost, R to restart, P or Esc to pause, M to mute.
 - Phone: on-screen buttons at the bottom (left, right, gas, brake, boost).
+
+The world is built in streamed chunks. Terrain, roads, trees, rocks, bushes and town props are generated from fixed seeds, so every visit gives the same map. Delivery points are on the road and count down by distance; a drop adds time.
 
 ## Running locally
 
