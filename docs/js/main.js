@@ -11,7 +11,8 @@ import { buildWorld, emitDust, updateDust, RACING_NAMES, CHECK_COUNT } from './w
 import { Vehicle } from './vehicle.js';
 import { Input } from './input.js';
 import { Sound } from './audio.js';
-import { makeDriver, PEOPLE_FILES, DRIVER_FILE } from './people.js';
+import { makeDriver, makeTemplate, spawn as spawnRig, play as playClip, PEOPLE_FILES, DRIVER_FILE } from './people.js';
+import { OnFoot, freeAt } from './onfoot.js';
 import { buildTraffic, TRAFFIC_FILES } from './traffic.js';
 import { VEHICLES, VEHICLE_BY_ID, VEHICLE_FILES, buildVehicle, buildPolice } from './vehicles.js';
 
@@ -78,6 +79,7 @@ const ui = {
   minimap: $('minimap'), flash: $('flash'), shopTitle: $('shop-title'), shopOver: $('shop-over'),
   vehTitle: $('veh-title'), vehPause: $('veh-pause'), vehOver: $('veh-over'),
   stunt: $('stunt'), chase: $('chase'), missions: $('missions'),
+  prompt: $('prompt'), use: $('use-btn'),
 };
 const mmCtx = ui.minimap.getContext('2d');
 
@@ -210,6 +212,11 @@ let world = null;
 let traffic = null;
 let skyDome = null;
 let driver = null;
+let footRig = null; // the on-foot character (same model as the driver)
+const foot = new OnFoot(); // the player's position when out of the rickshaw
+let onFoot = false;
+let footYaw = 0; // camera yaw on foot (the walking direction is relative to it)
+let footPitch = 0.32; // camera pitch on foot
 const vehicle = new Vehicle();
 const carRoot = new THREE.Group();
 const carModel = new THREE.Group();
@@ -316,6 +323,12 @@ function setupWorld(assets) {
   // The driver sits in the rickshaw (seat position tuned by eye)
   driver = makeDriver(assets.people[DRIVER_FILE], rickshawGroup);
   driver.inst.position.set(0, 0.55, -0.2);
+  // The same character on foot: the player can leave the rickshaw and walk
+  const footTpl = makeTemplate(assets.people[DRIVER_FILE]);
+  footRig = spawnRig(footTpl, footTpl.clips, 0, 0, 0, 0);
+  footRig.inst.visible = false;
+  scene.add(footRig.inst);
+  playClip(footRig, 'idle');
   // Headlights (glow at dusk)
   // Soft additive glow around each lamp, a sprite so it always faces the camera and costs almost nothing
   glowTex = makeGlowTexture();
@@ -608,6 +621,9 @@ function startGame() {
   traffic.reset();
   const start = at(0);
   vehicle.reset(start.x, start.z, start.heading);
+  onFoot = false;
+  footRig.inst.visible = false;
+  footDragging = false;
   game.time = ROUND_TIME;
   game.score = 0;
   game.deliveries = 0;
@@ -640,6 +656,7 @@ function startGame() {
   ui.pause.classList.add('hidden');
   ui.hud.classList.remove('hidden');
   if (window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 820) ui.touch.classList.remove('hidden');
+  updateTouchLayout();
   toast('Pehla parcel uthao, neeli roshni wale point par jao', 3.5);
 }
 
@@ -691,6 +708,7 @@ input.onAction = (a) => {
     updateMuteLabels();
   }
   if (a === 'horn' && state === 'play') sound.horn();
+  if (a === 'use' && state === 'play') useVehicle();
   if (a === 'pause') togglePause();
   if (a === 'enter') {
     if (state === 'title' || state === 'over') startGame();
@@ -920,6 +938,8 @@ function updateChase(dt) {
 }
 
 function playStep(dt) {
+  if (onFoot) return footStep(dt);
+  input.takeJump(); // Space is the drift key in the rickshaw, so a jump press is dropped here
   const info = nearest(vehicle.x, vehicle.z);
   const onRoad = info.i >= 0 && info.d < 4.2;
   const boostOk = game.boost > 0;
@@ -1112,6 +1132,10 @@ function playStep(dt) {
 }
 
 function updateHUD(dt, boosting) {
+  const fx = onFoot ? foot.x : vehicle.x;
+  const fz = onFoot ? foot.z : vehicle.z;
+  const fh = onFoot ? footYaw : vehicle.heading;
+  const spd = onFoot ? 0 : vehicle.speed;
   ui.time.textContent = Math.ceil(game.time);
   ui.time.classList.toggle('low', game.time < 15);
   ui.score.textContent = Math.floor(game.score);
@@ -1122,26 +1146,26 @@ function updateHUD(dt, boosting) {
   ui.boost.style.width = game.boost.toFixed(1) + '%';
   ui.boost.classList.toggle('active', boosting);
   const tgt = world.stops[game.cursor];
-  const dx = tgt.cx - vehicle.x;
-  const dz = tgt.cz - vehicle.z;
-  const bearing = (Math.atan2(dx, dz) - vehicle.heading) * (180 / Math.PI);
+  const dx = tgt.cx - fx;
+  const dz = tgt.cz - fz;
+  const bearing = (Math.atan2(dx, dz) - fh) * (180 / Math.PI);
   ui.arrow.style.transform = 'rotate(' + bearing.toFixed(1) + 'deg)';
   const dist = Math.hypot(dx, dz);
   ui.dist.textContent = dist > 1000 ? (dist / 1000).toFixed(1) + ' km' : Math.round(dist) + ' m';
   ui.target.textContent = game.carrying ? 'Drop point' : 'Pickup point';
-  world.drawMinimap(mmCtx, vehicle.x, vehicle.z, vehicle.heading, tgt.cx, tgt.cz, now / 1000);
+  world.drawMinimap(mmCtx, fx, fz, fh, tgt.cx, tgt.cz, now / 1000);
   if (msgTimer > 0) {
     msgTimer -= dt;
     if (msgTimer <= 0) ui.msg.classList.remove('show');
   }
-  if (vehicle.drifting && !air.on) {
+  if (!onFoot && vehicle.drifting && !air.on) {
     ui.stunt.textContent = 'Drift +' + Math.round(game.driftRun);
     ui.stunt.classList.remove('big');
   } else if (game.stuntT > 0) {
     game.stuntT -= dt;
     if (game.stuntT <= 0) ui.stunt.textContent = '';
   }
-  const sp = Math.min(1, Math.max(0, (vehicle.speed - 16) / 18));
+  const sp = Math.min(1, Math.max(0, (spd - 16) / 18));
   ui.speed.style.opacity = (sp * (boosting ? 1 : 0.45)).toFixed(2);
 }
 
@@ -1179,6 +1203,10 @@ function snapCamera() {
   camera.lookAt(vehicle.x + Math.sin(h) * 6, vehicle.y + 1.2, vehicle.z + Math.cos(h) * 6);
 }
 function updateCamera(dt, boosting, turntableT) {
+  if (onFoot && state === 'play') {
+    updateFootCamera(dt);
+    return;
+  }
   if (state === 'title' || state === 'over' || state === 'loading') {
     // Turntable view of the rickshaw
     const a = turntableT * 0.12;
@@ -1207,6 +1235,171 @@ function updateCamera(dt, boosting, turntableT) {
   camera.updateProjectionMatrix();
 }
 
+// ---- On foot: leave the rickshaw (or any car) and walk around ----
+const FOOT_CAM_DIST = 4.2;
+const FOOT_FOV = 62;
+const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+let footDragging = false;
+let footDragLast = { x: 0, y: 0 };
+let footDragT = 0; // seconds left of manual camera control (auto-follow waits)
+function vehicleRadius() {
+  return 1.8 + (curDef.stats.mass >= 2.3 ? 1.0 : 0); // trucks and buses are longer
+}
+function vehicleReach() {
+  return vehicleRadius() + 1.2;
+}
+function footDist() {
+  return Math.hypot(foot.x - vehicle.x, foot.z - vehicle.z);
+}
+function footObstacles() {
+  const obs = world.obstaclesNear(foot.x, foot.z);
+  obs.push({ x: vehicle.x, z: vehicle.z, r: vehicleRadius() }); // the parked rickshaw is a solid
+  return obs;
+}
+function updateTouchLayout() {
+  ui.touch.classList.toggle('foot', onFoot);
+}
+function leaveVehicle() {
+  if (chase.on) {
+    toast('Police peeche hai, abhi gaadi mein hi raho', 2.2);
+    return;
+  }
+  if (air.on || air.h > 0.05) {
+    toast('Hawa mein ho, utarna mana hai', 1.8);
+    return;
+  }
+  if (vehicle.speed > 3.5) {
+    toast('Pehle gaadi roko, phir utro', 1.8);
+    return;
+  }
+  const h = vehicle.heading;
+  const d = vehicleRadius() + 0.9;
+  const rx = -Math.cos(h); // right side of the rickshaw
+  const rz = Math.sin(h);
+  const spots = [[rx, rz], [-rx, -rz], [-Math.sin(h), -Math.cos(h)]];
+  for (const [ux, uz] of spots) {
+    const x = vehicle.x + ux * d;
+    const z = vehicle.z + uz * d;
+    if (freeAt(x, z, world.obstaclesNear(x, z))) {
+      foot.place(x, z, h);
+      onFoot = true;
+      vehicle.vx = 0;
+      vehicle.vz = 0;
+      vehicle.fwd = 0;
+      vehicle.lat = 0;
+      vehicle.drifting = false;
+      footYaw = h;
+      footDragT = 0;
+      footRig.inst.visible = true;
+      updateTouchLayout();
+      toast('Utar gaye. Stick ya WASD se chalo', 2.6);
+      return;
+    }
+  }
+  toast('Yahan jagah nahi hai, thoda aage ya peeche jao', 2);
+}
+function enterVehicle() {
+  if (footDist() > vehicleReach()) {
+    toast('Gaadi thodi door hai, uske paas jao', 1.8);
+    return;
+  }
+  onFoot = false;
+  footRig.inst.visible = false;
+  footDragging = false;
+  updateTouchLayout();
+  toast('Gaadi mein baith gaye', 1.4);
+}
+function useVehicle() {
+  if (onFoot) enterVehicle();
+  else leaveVehicle();
+}
+function updatePrompt() {
+  let text = '';
+  if (state === 'play') {
+    if (onFoot) {
+      if (footDist() <= vehicleReach()) text = 'Press E to enter';
+    } else if (vehicle.speed <= 3.5 && !air.on) {
+      text = 'Press E to get out';
+    }
+  }
+  ui.prompt.textContent = text;
+  ui.prompt.classList.toggle('hidden', !text);
+  ui.use.textContent = onFoot ? 'Baitho' : 'Utaro';
+}
+// One step on foot. Time still runs, coins are collected, cars can knock the character over.
+// There are no deliveries or checkpoints on foot: get back in the rickshaw for those.
+function footStep(dt) {
+  const mv = input.move;
+  foot.update(dt, mv.x, mv.y, footYaw, input.held('run'), input.takeJump(), footObstacles());
+  if (footDragT > 0) footDragT -= dt;
+  else if (foot.speed > 0.5) footYaw += wrapA(foot.heading - footYaw) * (1 - Math.exp(-3 * dt));
+  game.time -= dt;
+  game.elapsed += dt;
+  if (game.time <= 0) {
+    game.time = 0;
+    gameOver();
+    return false;
+  }
+  for (const c of world.coins) {
+    if (c.taken) continue;
+    const dx = c.x - foot.x;
+    const dz = c.z - foot.z;
+    if (dx * dx + dz * dz < 2.2 * 2.2) {
+      c.taken = true;
+      game.score += 10;
+      game.coinsGot++;
+      addWallet(1);
+      sound.coin();
+    }
+  }
+  crashCool = Math.max(0, crashCool - dt);
+  const hits = traffic.update(dt, foot.x, foot.z, 0, false);
+  if (hits.length && crashCool <= 0) {
+    crashCool = CRASH_COOLDOWN;
+    foot.knock(hits[0].x, hits[0].z, 2.5, footObstacles());
+    shake = 0.5;
+    hitFlash = 0.8;
+    sound.crash();
+    toast('Gaadi ne takkar maari! Sadak se door raho', 2);
+  }
+  return false;
+}
+// Camera behind the character, orbiting with the drag on the screen
+function updateFootCamera(dt) {
+  const ty = foot.y + 1.0; // look at the waist, so the whole figure stays on screen
+  const cp = Math.cos(footPitch);
+  const sp = Math.sin(footPitch);
+  const want = tmpPos.set(
+    foot.x - Math.sin(footYaw) * cp * FOOT_CAM_DIST,
+    ty + sp * FOOT_CAM_DIST,
+    foot.z - Math.cos(footYaw) * cp * FOOT_CAM_DIST
+  );
+  camPos.lerp(want, 1 - Math.exp(-12 * dt));
+  camera.position.copy(camPos);
+  camLook.set(foot.x, ty, foot.z);
+  camera.lookAt(camLook);
+  fovNow += (FOOT_FOV - fovNow) * (1 - Math.exp(-4 * dt));
+  camera.fov = fovNow;
+  camera.updateProjectionMatrix();
+}
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (!onFoot || state !== 'play') return;
+  footDragging = true;
+  footDragLast = { x: e.clientX, y: e.clientY };
+});
+window.addEventListener('pointermove', (e) => {
+  if (!footDragging) return;
+  footYaw += (e.clientX - footDragLast.x) * 0.008;
+  footPitch = Math.max(0.08, Math.min(0.9, footPitch + (e.clientY - footDragLast.y) * 0.005));
+  footDragLast = { x: e.clientX, y: e.clientY };
+  footDragT = 1.5;
+});
+const endFootDrag = () => {
+  footDragging = false;
+};
+window.addEventListener('pointerup', endFootDrag);
+window.addEventListener('pointercancel', endFootDrag);
+
 // ---- Main loop ----
 let last = performance.now();
 let t = 0;
@@ -1224,6 +1417,7 @@ function frame(stamp) {
   if (state === 'play') {
     boosting = playStep(dt);
     if (state === 'play') updateHUD(dt, boosting);
+    updatePrompt();
   } else if (state === 'title') {
     vehicle.heading += dt * 0.35;
   }
@@ -1247,12 +1441,28 @@ function frame(stamp) {
         if (w.front) w.pivot.rotation.y = vehicle.steerAmt * 0.45;
       }
     }
+    // Camera, sun and streaming follow the character on foot, otherwise the rickshaw
+    const fx = onFoot ? foot.x : vehicle.x;
+    const fy = onFoot ? foot.y : vehicle.y;
+    const fz = onFoot ? foot.z : vehicle.z;
     const sun = window.__sun;
-    if (sun) placeSun(sun, vehicle.x, vehicle.y, vehicle.z);
-    if (driver) driver.mixer.update(dt);
-    world.update(t, dt, vehicle.x, vehicle.z);
+    if (sun) placeSun(sun, fx, fy, fz);
+    if (driver) {
+      driver.mixer.update(dt);
+      driver.inst.visible = !onFoot; // the driver stays in the rickshaw only while you ride it
+    }
+    if (footRig) {
+      footRig.inst.visible = onFoot;
+      if (onFoot) {
+        footRig.inst.position.set(foot.x, foot.y, foot.z);
+        footRig.inst.rotation.y = foot.heading;
+        playClip(footRig, foot.state);
+        footRig.mixer.update(dt);
+      }
+    }
+    world.update(t, dt, fx, fz);
     updateDust(world, dt);
-    sound.setEngine(vehicle.speed / 34, input.gas ? 1 : 0);
+    sound.setEngine(onFoot ? 0 : vehicle.speed / 34, !onFoot && input.gas ? 1 : 0);
   }
   updateCamera(dt, boosting, t);
   // Crash shake: a random offset that dies away (the camera pose is rebuilt every frame, so it does not add up)
@@ -1322,6 +1532,7 @@ loadAll()
       frame(n);
     });
     window.__rr = {
+      leave: () => leaveVehicle(), enter: () => enterVehicle(), foot, onFoot: () => onFoot, footRig: () => footRig,
       get ramps() { return ramps; }, air, chase, mult, forceChase: () => { if (state === 'play' && policeCar) startChase(); },
       forceJump: () => { if (state === 'play') startAir(Math.max(vehicle.speed, 12), 0); },
       startGame, input, vehicle, game, get state() { return state; }, world, traffic, toast, gl: renderer.info,

@@ -10,6 +10,17 @@ Play it at https://shkshair-create.github.io/rickshaw-rush/
 - In the air after a ramp: Up (gas) tips the nose up, Down (brake) tips it down, Left and Right roll the body. Flips and rolls score points.
 - Phone: on-screen buttons at the bottom (left, right, gas, brake, drift, boost, horn).
 
+## On foot
+
+Press E (phone: the Utaro / Baitho button) to get out of the rickshaw. Your character appears beside it. You can only get out when the rickshaw has stopped and no police chase or jump is on. Press E again near the rickshaw to get back in (a "Press E to enter" prompt shows when you are close enough).
+
+- Walk: WASD or the arrow keys (the direction is relative to the camera). Hold Shift to run. Space to jump.
+- Camera: drag the mouse (or a finger on the screen) to turn the camera around the character.
+- Phone: the joystick at the bottom left walks, Run and Jump are at the bottom right.
+- Trees, rocks, houses and the lake block the way. Traffic cars knock you back and cost a little time, but there are no deliveries or checkpoints on foot: get back in the rickshaw to deliver.
+- The character uses the stylised Kenney idle, walk, sprint, jump and fall animations.
+- Rough spots: the camera can clip into house walls when you stand very close to them, and ramps are not solid on foot.
+
 ## Play rules
 
 - Parcels come in four kinds: normal, fragile (loses value on every bump), express (drop it within 50 seconds for a tip) and passenger (a fixed fare on drop, no parcel).

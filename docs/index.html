@@ -96,20 +96,29 @@
     </div>
   </div>
 
-  <!-- Touch controls -->
+  <!-- Touch controls: car layout by default, walking layout (joystick, jump, run) when on foot -->
   <div id="touch" class="touch hidden">
-    <div class="pad left">
+    <div id="stick" class="stick foot-only" aria-label="Walk">
+      <div class="knob"></div>
+    </div>
+    <div class="pad left car-only">
       <button class="ctl" data-ctl="left" aria-label="Left">&#9664;</button>
       <button class="ctl" data-ctl="right" aria-label="Right">&#9654;</button>
     </div>
     <div class="pad right">
-      <button class="ctl horn" data-ctl="horn" aria-label="Horn">Horn</button>
-      <button class="ctl brake" data-ctl="brake" aria-label="Brake">Brake</button>
-      <button class="ctl drift-btn" data-ctl="drift" aria-label="Drift">Drift</button>
-      <button class="ctl boost-btn" data-ctl="boost" aria-label="Boost">Boost</button>
-      <button class="ctl gas" data-ctl="gas" aria-label="Gas">Gas</button>
+      <button class="ctl use" data-ctl="use" id="use-btn" aria-label="Enter or leave vehicle">Utaro</button>
+      <button class="ctl run foot-only" data-ctl="run" aria-label="Run">Run</button>
+      <button class="ctl jump foot-only" data-ctl="jump" aria-label="Jump">Jump</button>
+      <button class="ctl horn car-only" data-ctl="horn" aria-label="Horn">Horn</button>
+      <button class="ctl brake car-only" data-ctl="brake" aria-label="Brake">Brake</button>
+      <button class="ctl drift-btn car-only" data-ctl="drift" aria-label="Drift">Drift</button>
+      <button class="ctl boost-btn car-only" data-ctl="boost" aria-label="Boost">Boost</button>
+      <button class="ctl gas car-only" data-ctl="gas" aria-label="Gas">Gas</button>
     </div>
   </div>
+
+  <!-- Prompt near a vehicle ("Press E to enter") -->
+  <div id="prompt" class="prompt hidden"></div>
 
   <!-- Pause -->
   <div id="pause" class="overlay hidden">

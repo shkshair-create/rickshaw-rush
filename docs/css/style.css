@@ -165,3 +165,34 @@ html, body {
 .missions:empty { display: none; }
 .missions .done { text-decoration: line-through; opacity: 0.55; }
 .ctl.drift-btn { width: 74px; height: 74px; border-color: rgba(255,209,102,0.7); }
+
+/* On-foot mode: joystick, jump and run buttons, enter/exit prompt, camera drag hint */
+.touch.foot .car-only { display: none; }
+.pad.right { margin-left: auto; } /* keeps the buttons on the right when the left pad is hidden */
+.touch:not(.foot) .foot-only { display: none; }
+.stick {
+  position: fixed; left: 16px; bottom: 16px; width: 130px; height: 130px; border-radius: 50%;
+  background: rgba(20,12,6,0.35); border: 1px solid rgba(255,220,170,0.35); pointer-events: auto; touch-action: none;
+}
+.stick .knob {
+  position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%;
+  background: rgba(255,178,74,0.8); pointer-events: none;
+}
+.ctl.use { width: 66px; height: 66px; font-size: 14px; border-color: rgba(143,230,255,0.6); }
+.ctl.jump { width: 76px; height: 76px; }
+.touch.foot .pad.right { gap: 8px; }
+.touch.foot .ctl.run { width: 64px; height: 64px; }
+.prompt {
+  position: fixed; left: 50%; bottom: 190px; transform: translateX(-50%); z-index: 5; padding: 8px 16px; border-radius: 999px;
+  background: rgba(18,10,6,0.65); color: #fff1dc; font-size: 15px; font-weight: 700; white-space: nowrap; pointer-events: none;
+}
+
+
+/* Narrow phones: the car layout has six buttons on the right, so shrink them and wrap them onto two rows */
+@media (max-width: 480px) {
+  .prompt { bottom: 240px; }
+  .touch:not(.foot) .ctl { width: 58px; height: 58px; font-size: 13px; }
+  .touch:not(.foot) .ctl.gas { width: 70px; height: 70px; }
+  .touch:not(.foot) .pad.left { gap: 8px; }
+  .touch:not(.foot) .pad.right { flex-wrap: wrap; justify-content: flex-end; max-width: 232px; gap: 6px 10px; }
+}

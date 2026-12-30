@@ -6,15 +6,21 @@ const KEY_MAP = {
   brake: ['ArrowDown', 'KeyS'],
   boost: ['KeyB'],
   drift: ['Space', 'ShiftLeft', 'ShiftRight'], // hold to slide round corners (handbrake)
+  run: ['ShiftLeft', 'ShiftRight'], // on foot: hold to run
 };
+const TAP_NAMES = ['horn', 'use', 'jump']; // fire once on press, not held
 
 export class Input {
   constructor() {
     this.keys = new Set();
-    this.touch = { left: false, right: false, gas: false, brake: false, boost: false, drift: false };
-    this.onAction = null; // called with 'restart' | 'mute' | 'pause'
+    this.touch = { left: false, right: false, gas: false, brake: false, boost: false, drift: false, run: false };
+    this.jumpQ = false; // a jump was pressed since the last takeJump()
+    this.stick = { x: 0, y: 0 }; // on-screen joystick for walking, -1..1
+    this.onAction = null; // called with 'restart' | 'mute' | 'pause' | 'enter' | 'horn' | 'use'
     window.addEventListener('keydown', (e) => {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+      if (e.code === 'Space' && !e.repeat) this.jumpQ = true;
+      if (e.code === 'KeyE' && !e.repeat && this.onAction) this.onAction('use');
       this.keys.add(e.code);
       if (e.code === 'KeyR' && this.onAction) this.onAction('restart');
       if (e.code === 'KeyM' && this.onAction) this.onAction('mute');
@@ -29,8 +35,14 @@ export class Input {
       const name = el.dataset.ctl;
       const down = (e) => {
         e.preventDefault();
-        if (name === 'horn') {
-          if (this.onAction) this.onAction('horn');
+        if (name === 'horn' || name === 'use') {
+          if (this.onAction) this.onAction(name);
+          return;
+        }
+        if (name === 'jump') {
+          this.jumpQ = true;
+          el.classList.add('on');
+          setTimeout(() => el.classList.remove('on'), 160);
           return;
         }
         this.touch[name] = true;
@@ -39,7 +51,7 @@ export class Input {
       };
       const up = (e) => {
         e.preventDefault();
-        if (name === 'horn') return;
+        if (TAP_NAMES.includes(name)) return;
         this.touch[name] = false;
         el.classList.remove('on');
       };
@@ -49,6 +61,59 @@ export class Input {
       el.addEventListener('pointerleave', up);
       el.addEventListener('contextmenu', (e) => e.preventDefault());
     });
+
+    // Virtual joystick (bottom left on the phone layout, shown on foot)
+    const stick = document.getElementById('stick');
+    if (stick) {
+      const knob = stick.querySelector('.knob');
+      const R = 50; // px the knob may travel
+      let id = null;
+      const aim = (e) => {
+        const r = stick.getBoundingClientRect();
+        let dx = (e.clientX - (r.left + r.width / 2)) / R;
+        let dy = -(e.clientY - (r.top + r.height / 2)) / R;
+        const l = Math.hypot(dx, dy);
+        if (l > 1) {
+          dx /= l;
+          dy /= l;
+        }
+        this.stick = { x: dx, y: dy };
+        if (knob) knob.style.transform = 'translate(' + (dx * R).toFixed(1) + 'px, ' + (-dy * R).toFixed(1) + 'px)';
+      };
+      const end = (e) => {
+        if (e.pointerId !== id) return;
+        id = null;
+        this.stick = { x: 0, y: 0 };
+        if (knob) knob.style.transform = '';
+      };
+      stick.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        id = e.pointerId;
+        stick.setPointerCapture(e.pointerId);
+        aim(e);
+      });
+      stick.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== id) return;
+        e.preventDefault();
+        aim(e);
+      });
+      stick.addEventListener('pointerup', end);
+      stick.addEventListener('pointercancel', end);
+    }
+  }
+
+  // Walking direction from keys and joystick: x right, y forward, each -1..1
+  get move() {
+    const x = (this.held('right') ? 1 : 0) - (this.held('left') ? 1 : 0) + this.stick.x;
+    const y = (this.held('gas') ? 1 : 0) - (this.held('brake') ? 1 : 0) + this.stick.y;
+    return { x: Math.max(-1, Math.min(1, x)), y: Math.max(-1, Math.min(1, y)) };
+  }
+
+  // True once per jump press (Space or the jump button)
+  takeJump() {
+    const j = this.jumpQ;
+    this.jumpQ = false;
+    return j;
   }
 
   held(name) {

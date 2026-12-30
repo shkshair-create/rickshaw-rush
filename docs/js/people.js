@@ -14,7 +14,7 @@ export const PEOPLE_FILES = [
   'character-male-e',
 ];
 export const DRIVER_FILE = 'character-male-a';
-const CLIP_NAMES = ['idle', 'walk', 'drive'];
+const CLIP_NAMES = ['idle', 'walk', 'drive', 'sprint', 'jump', 'fall'];
 const TARGET_H = 1.7; // metres, stylised adult height
 const DRAW_R = 230; // pedestrians beyond this are hidden
 const ANIM_R = 80; // only pedestrians inside this radius animate
@@ -70,7 +70,7 @@ function cloneRig(template) {
   return copy;
 }
 
-function spawn(template, clips, x, y, z, yaw) {
+export function spawn(template, clips, x, y, z, yaw) {
   const inst = new THREE.Group();
   const body = cloneRig(template.holder);
   inst.add(body);
@@ -82,7 +82,7 @@ function spawn(template, clips, x, y, z, yaw) {
   return { inst, mixer, actions, cur: null };
 }
 
-function play(p, name, offset = 0) {
+export function play(p, name, offset = 0) {
   const a = p.actions[name];
   if (!a || p.cur === name) return;
   const prev = p.actions[p.cur];

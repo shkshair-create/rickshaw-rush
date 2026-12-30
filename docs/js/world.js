@@ -433,6 +433,7 @@ float rwNoise(vec2 p) {
   function buildProps(cx, cz) {
     const rnd = rng32(((cx * 73856093) ^ (cz * 19349663) ^ 20261230) >>> 0);
     const items = {};
+    const solids = []; // trunks and rocks the on-foot character bumps into (circles)
     const x0 = cx * CHUNK;
     const z0 = cz * CHUNK;
     for (let c = 0; c < PROP_CANDIDATES; c++) {
@@ -476,7 +477,10 @@ float rwNoise(vec2 p) {
       const list = KIND_NAMES[kind];
       const name = list[Math.floor(rnd() * list.length)];
       if (!items[name]) items[name] = [];
-      items[name].push({ x, y: y + KIND_DY[kind], z, s: smin + rnd() * (smax - smin), rot: rnd() * Math.PI * 2 });
+      const sc1 = smin + rnd() * (smax - smin);
+      items[name].push({ x, y: y + KIND_DY[kind], z, s: sc1, rot: rnd() * Math.PI * 2 });
+      if (kind === 'tree') solids.push({ x, z, r: 0.45 * sc1 });
+      if (kind === 'rock') solids.push({ x, z, r: 0.75 * sc1 });
     }
     const group = new THREE.Group();
     const m4 = new THREE.Matrix4();
@@ -500,6 +504,7 @@ float rwNoise(vec2 p) {
         group.add(im);
       }
     }
+    group.userData.solids = solids;
     return group;
   }
   function dl(x, z) {
@@ -560,6 +565,7 @@ float rwNoise(vec2 p) {
       if (ring <= PROP_R && !ch.props) {
         if (built >= budget) continue;
         ch.props = buildProps(cx, cz);
+        ch.solids = ch.props.userData.solids;
         scene.add(ch.props);
         built++;
       }
@@ -847,6 +853,25 @@ float rwNoise(vec2 p) {
   world.lastChunk = '';
 
   // Animate and stream per frame.
+  // Obstacles near a point for the on-foot character: circles (trees, rocks) and
+  // oriented boxes (village houses). Looks at the 3x3 chunks around the point.
+  world.obstaclesNear = (x, z) => {
+    const out = [];
+    const ccx = Math.floor(x / CHUNK);
+    const ccz = Math.floor(z / CHUNK);
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const ch = world.chunks.get(chunkKey(ccx + dx, ccz + dz));
+        if (ch && ch.solids) for (const c of ch.solids) out.push(c);
+      }
+    }
+    for (const h of world.houses) {
+      if (Math.abs(h.x - x) > 12 || Math.abs(h.z - z) > 12) continue;
+      out.push({ box: true, x: h.x, z: h.z, rot: h.rot, hx: 2.3 * h.s, hz: 2.1 * h.s });
+    }
+    return out;
+  };
+
   world.update = (t, dt, carX, carZ) => {
     const m4c = new THREE.Matrix4();
     const qc = new THREE.Quaternion();
