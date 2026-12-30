@@ -7,24 +7,30 @@ const KEY_MAP = {
   boost: ['KeyB'],
   drift: ['Space', 'ShiftLeft', 'ShiftRight'], // hold to slide round corners (handbrake)
   run: ['ShiftLeft', 'ShiftRight'], // on foot: hold to run
+  block: ['KeyQ'], // on foot: hold to guard
 };
-const TAP_NAMES = ['horn', 'use', 'jump']; // fire once on press, not held
+const TAP_NAMES = ['horn', 'use', 'jump', 'punch', 'kick']; // fire once on press, not held
 
 export class Input {
   constructor() {
     this.keys = new Set();
-    this.touch = { left: false, right: false, gas: false, brake: false, boost: false, drift: false, run: false };
+    this.touch = { left: false, right: false, gas: false, brake: false, boost: false, drift: false, run: false, block: false };
     this.jumpQ = false; // a jump was pressed since the last takeJump()
+    this.punchQ = false; // F or the punch button was pressed since the last takeFight()
+    this.kickQ = false; // G or the kick button was pressed since the last takeFight()
     this.stick = { x: 0, y: 0 }; // on-screen joystick for walking, -1..1
-    this.onAction = null; // called with 'restart' | 'mute' | 'pause' | 'photo' | 'enter' | 'horn' | 'use'
+    this.onAction = null; // called with 'restart' | 'mute' | 'pause' | 'photo' | 'enter' | 'horn' | 'use' | 'keys'
     window.addEventListener('keydown', (e) => {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       if (e.code === 'Space' && !e.repeat) this.jumpQ = true;
+      if (e.code === 'KeyF' && !e.repeat) this.punchQ = true;
+      if (e.code === 'KeyG' && !e.repeat) this.kickQ = true;
       if (e.code === 'KeyE' && !e.repeat && this.onAction) this.onAction('use');
       this.keys.add(e.code);
       if (e.code === 'KeyR' && this.onAction) this.onAction('restart');
       if (e.code === 'KeyM' && this.onAction) this.onAction('mute');
       if (e.code === 'KeyP' && this.onAction) this.onAction('photo');
+      if (e.code === 'KeyK' && !e.repeat && this.onAction) this.onAction('keys');
       if (e.code === 'Escape' && this.onAction) this.onAction('pause');
       if (e.code === 'Enter' && this.onAction) this.onAction('enter');
       if (e.code === 'KeyH' && this.onAction) this.onAction('horn');
@@ -40,8 +46,10 @@ export class Input {
           if (this.onAction) this.onAction(name);
           return;
         }
-        if (name === 'jump') {
-          this.jumpQ = true;
+        if (name === 'jump' || name === 'punch' || name === 'kick') {
+          if (name === 'jump') this.jumpQ = true;
+          if (name === 'punch') this.punchQ = true;
+          if (name === 'kick') this.kickQ = true;
           el.classList.add('on');
           setTimeout(() => el.classList.remove('on'), 160);
           return;
@@ -115,6 +123,14 @@ export class Input {
     const j = this.jumpQ;
     this.jumpQ = false;
     return j;
+  }
+
+  // Punch and kick presses since the last call (F / G or the on-screen buttons)
+  takeFight() {
+    const f = { punch: this.punchQ, kick: this.kickQ };
+    this.punchQ = false;
+    this.kickQ = false;
+    return f;
   }
 
   held(name) {

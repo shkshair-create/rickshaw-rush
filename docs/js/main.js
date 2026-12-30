@@ -20,6 +20,7 @@ import { VEHICLES, VEHICLE_BY_ID, VEHICLE_FILES, buildVehicle, buildPolice } fro
 import { buildRailway, P as railPoint } from './railway.js';
 import { buildLandmarks } from './landmarks.js';
 import { buildDistricts } from './districts.js';
+import { Brawl } from './fight.js';
 
 // QA aid: ?zone=tokyo or ?zone=avenue starts the car inside that district (see startGame).
 const DEBUG_ZONE = new URLSearchParams(location.search).get('zone');
@@ -235,6 +236,11 @@ let districts = null;
 let skyDome = null;
 let driver = null;
 let footRig = null; // the on-foot character (same model as the driver)
+let brawl = null; // pedestrians and street fighters near the character on foot (see fight.js)
+let keysOn = !window.matchMedia('(pointer: coarse)').matches; // the keys help panel (K hides and shows it); off on touch screens
+const hpWrap = $('hp-wrap');
+const hpFill = $('hp-fill');
+const keysPanel = $('keys-panel');
 let railway = null; // the railway: train, station, crossing (see railway.js)
 let railCool = 0; // short pause between "train" toasts
 let landmarks = null; // bus station, water station and the tour spots (see landmarks.js)
@@ -373,6 +379,7 @@ function setupWorld(assets) {
   footRig.inst.visible = false;
   scene.add(footRig.inst);
   playClip(footRig, 'idle');
+  brawl = new Brawl(scene, assets.people, footRig, camera);
   // Headlights (glow at dusk)
   // Soft additive glow around each lamp, a sprite so it always faces the camera and costs almost nothing
   glowTex = makeGlowTexture();
@@ -801,6 +808,7 @@ function startGame(tour = false) {
   onFoot = false;
   footRig.inst.visible = false;
   footDragging = false;
+  brawl.reset(); // full health, pedestrians away, no fight carried over from the last round
   game.time = ROUND_TIME;
   game.score = 0;
   game.deliveries = 0;
@@ -897,6 +905,7 @@ input.onAction = (a) => {
     updateMuteLabels();
   }
   if (a === 'horn' && state === 'play') sound.horn();
+  if (a === 'keys' && state === 'play') keysOn = !keysOn;
   if (a === 'use' && state === 'play') useVehicle();
   if (a === 'pause') togglePause();
   if (a === 'enter') {
@@ -1134,6 +1143,8 @@ function updateChase(dt) {
 function playStep(dt) {
   if (onFoot) return footStep(dt);
   input.takeJump(); // Space is the drift key in the rickshaw, so a jump press is dropped here
+  input.takeFight(); // no punching from the rickshaw
+  brawl.update(dt, null, null, { active: false }); // pedestrians out of sight while riding
   const info = nearest(vehicle.x, vehicle.z);
   const onRoad = info.i >= 0 && info.d < 4.2;
   const boostOk = game.boost > 0;
@@ -1338,6 +1349,7 @@ function playStep(dt) {
 }
 
 function updateHUD(dt, boosting) {
+  updateFightHUD();
   const fx = onFoot ? foot.x : vehicle.x;
   const fz = onFoot ? foot.z : vehicle.z;
   const fh = onFoot ? footYaw : vehicle.heading;
@@ -1757,11 +1769,15 @@ function updatePrompt() {
 // There are no deliveries or checkpoints on foot: get back in the rickshaw for those.
 function footStep(dt) {
   const mv = input.move;
+  const fight = input.takeFight(); // F / G or the punch and kick buttons since the last step
+  const down = brawl.isDown; // knocked out: lying still until up again
+  const fightOk = !inside && !(railway && railway.riding);
   if (railway && railway.riding) {
     railway.syncRider(foot); // seated in the train: the character moves with the carriage
   } else {
     if (!inside) foot.fixedY = railway ? railway.floorAt(foot.x, foot.z) : null; // platform floor
-    foot.update(dt, mv.x, mv.y, footYaw, input.held('run'), input.takeJump(), footObstacles());
+    const jump = input.takeJump();
+    foot.update(dt, down ? 0 : mv.x, down ? 0 : mv.y, footYaw, !down && input.held('run'), !down && jump, footObstacles());
     if (railway && !inside && railway.hitAt(foot.x, foot.z)) {
       // A moving carriage pushes the character off the track
       const c = railway.centerNear(foot.x, foot.z);
@@ -1770,6 +1786,8 @@ function footStep(dt) {
       railCool = 1.5;
     }
   }
+  if (fightOk) fightStep(dt, fight);
+  else brawl.update(dt, null, null, { active: false });
   if (inside) {
     const b = inside.inter.bounds;
     if (foot.x < b.x0 || foot.x > b.x1 || foot.z < b.z0 || foot.z > b.z1) leaveHouse(); // walked out through the door
@@ -1812,6 +1830,45 @@ function footStep(dt) {
   }
   return false;
 }
+// Punches, kicks and the people who fight back (fight.js). Nobody ends the game here:
+// a knocked-out character gets up again at the last safe spot, and the pedestrians get up or walk off.
+function fightStep(dt, fight) {
+  const evs = brawl.update(dt, { x: foot.x, z: foot.z, heading: foot.heading }, footObstacles, {
+    active: true, punch: fight.punch, kick: fight.kick, block: input.held('block'),
+  });
+  for (const e of evs) {
+    if (e.type === 'hit') {
+      sound.blip(e.kind === 'kick' ? 150 : 260, 90, 0.1, 0.12);
+    } else if (e.type === 'hurt') {
+      sound.blip(120, 70, 0.14, 0.1);
+      if (!e.blocked) {
+        shake = Math.max(shake, 0.35);
+        hitFlash = Math.max(hitFlash, 0.45);
+      }
+    } else if (e.type === 'aggro') {
+      toast('Ek aadmi jawab de raha hai! Bachav dabakar rakho', 2.4);
+    } else if (e.type === 'down') {
+      shake = Math.max(shake, 0.6);
+      hitFlash = Math.max(hitFlash, 0.8);
+      toast('Aap gir gaye. Thodi der mein utth jaoge', 2.4);
+    } else if (e.type === 'respawn') {
+      foot.place(e.x, e.z, e.h);
+      footYaw = e.h;
+      footDragT = 0;
+      toast('Utth gaye. Phir se chalo', 2.2);
+    }
+  }
+}
+
+// Health bar and keys panel: only while on foot outside rooms and trains
+function updateFightHUD() {
+  const onWalk = onFoot && !inside && !(railway && railway.riding);
+  hpWrap.classList.toggle('hidden', !onWalk);
+  hpFill.style.width = Math.max(0, Math.round((brawl.hp / 100) * 100)) + '%';
+  hpFill.classList.toggle('low', brawl.hp < 35);
+  keysPanel.classList.toggle('hidden', !keysOn);
+}
+
 // Camera behind the character, orbiting with the drag on the screen
 function updateFootCamera(dt) {
   const ty = foot.y + 1.0; // look at the waist, so the whole figure stays on screen
@@ -2041,6 +2098,7 @@ loadAll()
       sunLight: () => sunLight, lightNow: () => ({ sun: sunLight.intensity, hemi: hemiLight.intensity, env: scene.environmentIntensity, exp: renderer.toneMappingExposure }),
       setFootYaw: (v) => { footYaw = v; footDragT = 1e9; }, // hold the camera yaw still for the QA walk
       houses: () => (world.houses || []).filter((h) => h.kind === 'house').map((h) => ({ x: +h.x.toFixed(2), z: +h.z.toFixed(2), rot: h.rot, doorX: +h.doorX.toFixed(2), doorZ: +h.doorZ.toFixed(2) })),
+      brawl: () => brawl, // street fighters and pedestrians on foot, for the QA run
       enterNear: () => { const h = houseAt(foot.x, foot.z); if (h) enterHouse(h); return h ? true : false; },
     };
   })

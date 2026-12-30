@@ -37,6 +37,7 @@
     <div class="card title-card">
       <div class="brand big">Rickshaw Rush</div>
       <p class="tag">Pahadon aur gaaon ke raaste se parcel pahunchao. Samay khatam hone se pehle.</p>
+      <p class="fight-tag">Paidal ghoomo to mukka (F), laat (G) aur bachav (Q) bhi hai. Koi game over nahi, gir jao to utth jao.</p>
       <button id="start-btn" class="btn primary">Shuru karo</button>
       <button class="btn tour-btn">Lambi drive (tour): bina samay ke ghoomo</button>
       <button class="btn light-btn">Shaam ka rang: band</button>
@@ -100,6 +101,16 @@
       <div class="label">Boost</div>
       <div class="boost"><div id="boost-fill"></div></div>
     </div>
+    <div id="hp-wrap" class="hp-wrap hidden">
+      <div class="label">Sehat</div>
+      <div class="hp"><div id="hp-fill"></div></div>
+    </div>
+    <div id="keys-panel" class="keys-panel hidden">
+      <div class="label">Keys (K se chhupao)</div>
+      <span>WASD ya arrows: chalo. Shift (dabake rakho): daudo. Space: kudo</span>
+      <span>F: mukka. G: laat. Q (dabake rakho): bachav</span>
+      <span>E: gaadi mein ya bahar. K: ye list. Esc: pause</span>
+    </div>
   </div>
 
   <!-- Touch controls: car layout by default, walking layout (joystick, jump, run) when on foot -->
@@ -110,6 +121,11 @@
     <div class="pad left car-only">
       <button class="ctl" data-ctl="left" aria-label="Left">&#9664;</button>
       <button class="ctl" data-ctl="right" aria-label="Right">&#9654;</button>
+    </div>
+    <div class="pad fight foot-only" aria-label="Fight">
+      <button class="ctl punch" data-ctl="punch" aria-label="Punch">Mukka</button>
+      <button class="ctl kick" data-ctl="kick" aria-label="Kick">Laat</button>
+      <button class="ctl block" data-ctl="block" aria-label="Block">Bachav</button>
     </div>
     <div class="pad right">
       <button class="ctl use" data-ctl="use" id="use-btn" aria-label="Enter or leave vehicle">Utaro</button>

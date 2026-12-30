@@ -217,3 +217,22 @@ body.photo #msg { display: none !important; }
   pointer-events: auto;
 }
 body.photo .photo-exit { display: block; }
+
+/* Fighting on foot: health bar and keys help (both on the right, under the minimap) */
+.hp-wrap {
+  position: absolute; right: 12px; top: 244px; width: 150px; padding: 6px 10px; border-radius: 12px;
+  background: rgba(18,10,6,0.55); border: 1px solid rgba(255,190,110,0.2);
+}
+.hp { height: 10px; border-radius: 6px; background: rgba(255,255,255,0.15); overflow: hidden; margin-top: 4px; }
+#hp-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #7bd16b, #c6f28a); transition: width 0.2s; }
+#hp-fill.low { background: linear-gradient(90deg, #e0553a, #ff9a6b); }
+.keys-panel {
+  position: absolute; right: 12px; top: 310px; width: 270px; padding: 8px 10px; border-radius: 12px;
+  background: rgba(18,10,6,0.6); border: 1px solid rgba(255,190,110,0.2); color: #ffe2b8; font-size: 12px; line-height: 1.5;
+}
+.keys-panel span { display: block; }
+.pad.fight { position: fixed; right: 14px; bottom: 162px; gap: 10px; }
+.ctl.punch, .ctl.kick, .ctl.block { width: 66px; height: 66px; font-size: 13px; }
+.ctl.punch { border-color: rgba(255,140,90,0.7); }
+.ctl.kick { border-color: rgba(255,209,102,0.7); }
+.fight-tag { color: #ffd08a; font-size: 14px; line-height: 1.45; margin: -8px 0 16px; }
