@@ -17,6 +17,7 @@ import { buildInterior, disposeInterior, DOOR_REACH } from './interior.js';
 import { makeCabin } from './cabin.js';
 import { buildTraffic, TRAFFIC_FILES, TOWN_DEFS } from './traffic.js';
 import { VEHICLES, VEHICLE_BY_ID, VEHICLE_FILES, buildVehicle, buildPolice } from './vehicles.js';
+import { buildRailway, P as railPoint } from './railway.js';
 
 const NATURE = [
   'tree_default', 'tree_oak', 'tree_pineRoundA', 'tree_pineTallA', 'tree_fat', 'tree_pineSmallA',
@@ -227,6 +228,8 @@ let traffic = null;
 let skyDome = null;
 let driver = null;
 let footRig = null; // the on-foot character (same model as the driver)
+let railway = null; // the railway: train, station, crossing (see railway.js)
+let railCool = 0; // short pause between "train" toasts
 const foot = new OnFoot(); // the player's position when out of the rickshaw
 let onFoot = false;
 let footYaw = 0; // camera yaw on foot (the walking direction is relative to it)
@@ -370,6 +373,7 @@ function setupWorld(assets) {
   scene.add(carRoot);
 
   world = buildWorld(scene, assets);
+  railway = buildRailway(scene, assets);
   window.__world = world;
   traffic = buildTraffic(scene, assets.trafficGLTFs);
 }
@@ -1305,7 +1309,8 @@ function snapCamera() {
 }
 function updateCamera(dt, boosting, turntableT) {
   if (onFoot && state === 'play') {
-    updateFootCamera(dt);
+    if (railway && railway.riding) railway.placeCamera(camera, footYaw); // window view from the train
+    else updateFootCamera(dt);
     return;
   }
   if (state === 'title' || state === 'over' || state === 'loading') {
@@ -1572,6 +1577,28 @@ function useVehicle() {
     leaveVehicle();
     return;
   }
+  if (railway && !inside && railway.riding) {
+    // Get off at the platform, when the train has stopped there
+    const p = railway.exitRide();
+    if (p) {
+      foot.x = p.x;
+      foot.z = p.z;
+      foot.y = p.y;
+      foot.fixedY = railway.floorAt(p.x, p.z);
+      toast('Station par utar gaye', 1.8);
+    } else toast('Station par rukne do, phir utrna', 1.8);
+    return;
+  }
+  if (railway && !inside) {
+    const b = railway.doorNear(foot.x, foot.z);
+    if (b) {
+      railway.board(b.car);
+      footYaw = railway.windowYaw();
+      footDragT = 0;
+      toast('Train mein baith gaye. Drag karke bahar dekho', 2.6);
+      return;
+    }
+  }
   if (inside) {
     if (roomDoorDist() <= DOOR_REACH) leaveHouse();
     else toast('Darwaze ke paas jao', 1.6);
@@ -1600,6 +1627,10 @@ function updatePrompt() {
   if (state === 'play') {
     if (onFoot && inside) {
       if (roomDoorDist() <= DOOR_REACH) text = 'Press E to go out';
+    } else if (onFoot && railway && railway.riding) {
+      text = railway.stateText();
+    } else if (onFoot && railway && railway.doorNear(foot.x, foot.z)) {
+      text = 'Press E to board train';
     } else if (onFoot) {
       const t = findEnterTarget();
       if (t) text = t.kind === 'traffic' && t.c.v > 0.8 ? 'Press E to stop and enter' : 'Press E to enter';
@@ -1616,7 +1647,19 @@ function updatePrompt() {
 // There are no deliveries or checkpoints on foot: get back in the rickshaw for those.
 function footStep(dt) {
   const mv = input.move;
-  foot.update(dt, mv.x, mv.y, footYaw, input.held('run'), input.takeJump(), footObstacles());
+  if (railway && railway.riding) {
+    railway.syncRider(foot); // seated in the train: the character moves with the carriage
+  } else {
+    if (!inside) foot.fixedY = railway ? railway.floorAt(foot.x, foot.z) : null; // platform floor
+    foot.update(dt, mv.x, mv.y, footYaw, input.held('run'), input.takeJump(), footObstacles());
+    if (railway && !inside && railway.hitAt(foot.x, foot.z)) {
+      // A moving carriage pushes the character off the track
+      const c = railway.centerNear(foot.x, foot.z);
+      foot.knock(c.x, c.z, 2.5, footObstacles());
+      if (railCool <= 0) toast('Train ke saamne se hato!', 2);
+      railCool = 1.5;
+    }
+  }
   if (inside) {
     const b = inside.inter.bounds;
     if (foot.x < b.x0 || foot.x > b.x1 || foot.z < b.z0 || foot.z > b.z1) leaveHouse(); // walked out through the door
@@ -1749,7 +1792,7 @@ function frame(stamp) {
       driver.inst.visible = !onFoot; // the driver stays in the rickshaw only while you ride it
     }
     if (footRig) {
-      footRig.inst.visible = onFoot;
+      footRig.inst.visible = onFoot && !(railway && railway.riding);
       if (onFoot) {
         footRig.inst.position.set(foot.x, foot.y, foot.z);
         footRig.inst.rotation.y = foot.heading;
@@ -1759,6 +1802,30 @@ function frame(stamp) {
     }
     // Streaming follows the house while inside (the room itself is far away, in an empty pocket)
     world.update(t, dt, inside ? inside.house.x : fx, inside ? inside.house.z : fz);
+    if (railway) {
+      if (railCool > 0) railCool -= dt;
+      if (!onFoot && railway.riding) railway.stopRide();
+      for (const ev of railway.update(dt, t)) {
+        if (ev.type === 'stop' && onFoot && !inside && !railway.riding) {
+          const sp = railPoint(150, 4.5); // the station's middle
+          if (Math.hypot(foot.x - sp.x, foot.z - sp.z) < 90) toast('Station par gaadi ruki hai. Chadhne ke liye E dabao', 2.6);
+        } else if (ev.type === 'dismount') {
+          // The train went into a depot while the character was riding: they step off beside it
+          foot.x = ev.x;
+          foot.z = ev.z;
+          foot.y = ev.y;
+          foot.fixedY = null;
+          toast('Depot aa gaya, utar jao', 2);
+        }
+      }
+      if (!onFoot && railCool <= 0 && railway.hitAt(vehicle.x, vehicle.z)) {
+        // Rickshaw on the line when a carriage comes past: slow down and warn
+        vehicle.speed *= 0.4;
+        railCool = 1.5;
+        shake = 0.4;
+        toast('Train aa rahi hai! Track se hato', 2);
+      }
+    }
     updateDust(world, dt);
     sound.setEngine(onFoot ? 0 : vehicle.speed / 34, !onFoot && input.gas ? 1 : 0);
   }
@@ -1856,6 +1923,7 @@ loadAll()
       roomDoor: () => (inside ? { x: inside.inter.doorX, z: inside.inter.doorZ } : null),
       roomPoints: () => (inside ? inside.inter.points : null),
       footStep: (dt) => footStep(dt), // the real per-frame on-foot step, for the QA walk
+      railway: () => railway, // train and station state, for the QA run
       setFootYaw: (v) => { footYaw = v; footDragT = 1e9; }, // hold the camera yaw still for the QA walk
       houses: () => (world.houses || []).filter((h) => h.kind === 'house').map((h) => ({ x: +h.x.toFixed(2), z: +h.z.toFixed(2), rot: h.rot, doorX: +h.doorX.toFixed(2), doorZ: +h.doorZ.toFixed(2) })),
       enterNear: () => { const h = houseAt(foot.x, foot.z); if (h) enterHouse(h); return h ? true : false; },

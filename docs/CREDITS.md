@@ -23,6 +23,8 @@ Rickshaw Rush uses only assets that are CC0 1.0 (public domain dedication) or pu
 | brown_mud_dry | `docs/assets/textures/mud/` | Poly Haven: https://polyhaven.com/a/brown_mud_dry | CC0 1.0 (https://polyhaven.com/license) |
 | House and town textures: white_rough_plaster, red_bricks_04, beige_wall_002, clay_roof_tiles_02, grey_roof_01, blue_painted_planks, floor_tiles_04, plank_flooring_04 | `docs/assets/textures/house/` (`plaster`, `brick`, `wall_beige`, `roof_clay`, `roof_grey`, `wood_blue`, `floor_tile`, `floor_plank`; each with colour, normal and roughness maps, resized to 512 px) | Poly Haven: https://polyhaven.com/a/white_rough_plaster, https://polyhaven.com/a/red_bricks_04, https://polyhaven.com/a/beige_wall_002, https://polyhaven.com/a/clay_roof_tiles_02, https://polyhaven.com/a/grey_roof_01, https://polyhaven.com/a/blue_painted_planks, https://polyhaven.com/a/floor_tiles_04, https://polyhaven.com/a/plank_flooring_04 | CC0 1.0 (https://polyhaven.com/license) |
 
+Railway parts are built in code and are not from any asset file (`docs/js/railway.js`): the train (locomotive and carriages), the station platform, canopy, ticket office and benches, the depots, the level-crossing barriers and warning lamp, the rails, sleepers and ballast, and the station signs. No CC0 train, rail or station model was found in the checked packs, so these are boxes and cylinders with signs drawn on a canvas. The passengers on the platform use the Kenney characters above.
+
 The grass, asphalt and mud textures are blended on the ground in the terrain shader (`docs/js/world.js`): mud patches and lake shore use the mud texture, steep slopes use the asphalt texture as bare rock.
 
 ## HDRI (sky lighting and reflections)

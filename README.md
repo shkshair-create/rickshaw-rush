@@ -19,7 +19,9 @@ Press E (phone: the Utaro / Baitho button) to get out of the rickshaw. Your char
 - Phone: the joystick at the bottom left walks, Run and Jump are at the bottom right.
 - Trees, rocks, houses and the lake block the way. Traffic cars knock you back and cost a little time, but there are no deliveries or checkpoints on foot: get back in the rickshaw to deliver.
 - The character uses the stylised Kenney idle, walk, sprint, jump and fall animations.
-- Houses, shops, bus shelters, lamps and the river's bridges block the way on foot. Interiors and the railway station are not built yet.
+- Houses, shops, bus shelters, lamps and the river's bridges block the way on foot. Interiors are in the village houses (walk through the door).
+- Railway: a single line runs across the western plain, with a level crossing on the main road, a station with a platform, canopy and ticket office, and a depot at each end. The train runs back and forth and stops at the station in both directions for about 16 seconds. While it is stopped at the platform, stand by a carriage door and press E to board (phone: the Baitho button). Drag to look out of the window. Press E again to get off on the platform. Do not stand on the line when a carriage comes past.
+- Rough spots on the railway: the level-crossing barrier is for show and does not stop road traffic; the train is built in code (no free train model), so it is blocky; the carriage floor sits a little below the platform edge.
 - Rough spots: the camera can clip into house walls when you stand very close to them, and ramps are not solid on foot.
 
 ## Play rules

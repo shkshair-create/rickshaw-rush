@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { buildPeople, updatePeople } from './people.js';
 import { buildDecor } from './decor.js';
+import { inRailCorridor } from './railway.js';
 import {
   ROAD_HALF, WATER_Y, LAKE, REGIONS, SUMMIT, TOWN, MAP_CX, MAP_CZ, MAP_HALF,
   MAIN_COUNT, net, groundY, nearest, at, loopIndexAt, regionAt, fbm, nextSample,
@@ -404,6 +405,7 @@ float rwNoise(vec2 p) {
       const z = z0 + rnd() * CHUNK;
       const n = nearest(x, z);
       if (n.d < 9) continue;
+      if (inRailCorridor(x, z)) continue; // no trees on the railway line or the station
       if (Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r + 8) continue;
       const tc = Math.hypot(x - TOWN.x, z - TOWN.z);
       if (tc < TOWN.ring + 30) continue;
