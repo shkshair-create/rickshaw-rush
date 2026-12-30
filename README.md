@@ -19,6 +19,7 @@ Press E (phone: the Utaro / Baitho button) to get out of the rickshaw. Your char
 - Phone: the joystick at the bottom left walks, Run and Jump are at the bottom right.
 - Trees, rocks, houses and the lake block the way. Traffic cars knock you back and cost a little time, but there are no deliveries or checkpoints on foot: get back in the rickshaw to deliver.
 - The character uses the stylised Kenney idle, walk, sprint, jump and fall animations.
+- Houses, shops, bus shelters, lamps and the river's bridges block the way on foot. Interiors and the railway station are not built yet.
 - Rough spots: the camera can clip into house walls when you stand very close to them, and ramps are not solid on foot.
 
 ## Play rules
@@ -48,6 +49,8 @@ Pick a vehicle in the garage on the title screen, or change it on the pause scre
 The car and truck wheels turn, and the front wheels steer. Upgrades (speed, boost, handling) still apply to every vehicle.
 
 The world is built in streamed chunks. Terrain, roads, trees, rocks, bushes and town props are generated from fixed seeds, so every visit gives the same map. The driver sits in the rickshaw, and pedestrians walk or stand in the village and the market. Customers wait at each delivery point under a floating marker. The characters and traffic cars are stylised low-poly models. Delivery points are on the road and count down by distance; a drop adds time.
+
+Village and town: houses have pitched roofs, doors, windows, chimneys, porches, fences and gardens, built from PBR wall and roof textures. The town centre has shops with signs, street lamps and bus shelters on the verge. A river runs from the inland plains into the lake, with road bridges over it. Cars can still drive into the river bed; there is no barrier yet.
 
 Graphics: the ground blends grass, mud and bare rock by slope and place in the terrain shader. The lake has moving ripples, the sky has slow drifting clouds, the boost gives a short dust puff, and the headlights have a soft glow. The rickshaw kicks up only a small, faint dust puff on the road at speed; it fades within about half a second and there is no exhaust smoke. At high speed the field of view widens and the camera shakes a little, and the boost widens it further. Phones render at a lower pixel ratio (1.5 at most) to keep the frame rate up.
 

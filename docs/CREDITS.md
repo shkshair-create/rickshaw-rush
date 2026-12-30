@@ -21,6 +21,7 @@ Rickshaw Rush uses only assets that are CC0 1.0 (public domain dedication) or pu
 | Grass004 | `docs/assets/textures/grass/` | ambientCG: https://ambientcg.com/view?id=Grass004 | CC0 1.0 (https://docs.ambientcg.com/license/) |
 | Asphalt010 | `docs/assets/textures/asphalt/` | ambientCG: https://ambientcg.com/view?id=Asphalt010 | CC0 1.0 (https://docs.ambientcg.com/license/) |
 | brown_mud_dry | `docs/assets/textures/mud/` | Poly Haven: https://polyhaven.com/a/brown_mud_dry | CC0 1.0 (https://polyhaven.com/license) |
+| House and town textures: white_rough_plaster, red_bricks_04, beige_wall_002, clay_roof_tiles_02, grey_roof_01, blue_painted_planks, floor_tiles_04, plank_flooring_04 | `docs/assets/textures/house/` (`plaster`, `brick`, `wall_beige`, `roof_clay`, `roof_grey`, `wood_blue`, `floor_tile`, `floor_plank`; each with colour, normal and roughness maps, resized to 512 px) | Poly Haven: https://polyhaven.com/a/white_rough_plaster, https://polyhaven.com/a/red_bricks_04, https://polyhaven.com/a/beige_wall_002, https://polyhaven.com/a/clay_roof_tiles_02, https://polyhaven.com/a/grey_roof_01, https://polyhaven.com/a/blue_painted_planks, https://polyhaven.com/a/floor_tiles_04, https://polyhaven.com/a/plank_flooring_04 | CC0 1.0 (https://polyhaven.com/license) |
 
 The grass, asphalt and mud textures are blended on the ground in the terrain shader (`docs/js/world.js`): mud patches and lake shore use the mud texture, steep slopes use the asphalt texture as bare rock.
 

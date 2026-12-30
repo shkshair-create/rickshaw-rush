@@ -121,7 +121,7 @@ composer.addPass(new OutputPass());
 
 // ---- Loading ----
 let loaded = 0;
-const TOTAL = 1 + 1 + NATURE.length + RACING_NAMES.length + PEOPLE_FILES.length + TRAFFIC_FILES.length + VEHICLE_FILES.length + 9; // hdr, rickshaw, nature, racing, people, traffic, vehicles, texture maps
+const TOTAL = 1 + 1 + NATURE.length + RACING_NAMES.length + PEOPLE_FILES.length + TRAFFIC_FILES.length + VEHICLE_FILES.length + 9 + 24; // hdr, rickshaw, nature, racing, people, traffic, vehicles, texture maps
 const manager = new THREE.LoadingManager();
 function bumpProgress(label) {
   loaded++;
@@ -175,6 +175,16 @@ async function loadAll() {
     loadTex('assets/textures/mud/normal.jpg', false),
     loadTex('assets/textures/mud/roughness.jpg', false),
   ]);
+  // House PBR sets (Poly Haven, CC0): colour, normal and roughness maps for walls, roofs and doors.
+  const house = {};
+  for (const name of ['plaster', 'brick', 'wall_beige', 'roof_clay', 'roof_grey', 'wood_blue', 'floor_tile', 'floor_plank']) {
+    const base = 'assets/textures/house/' + name + '/';
+    house[name] = {
+      color: await loadTex(base + 'color.jpg', true),
+      normal: await loadTex(base + 'normal.jpg', false),
+      rough: await loadTex(base + 'rough.jpg', false),
+    };
+  }
   const natureGLBs = {};
   for (const name of NATURE) {
     natureGLBs[name] = await loadGLB('assets/models/nature/' + name + '.glb');
@@ -205,6 +215,7 @@ async function loadAll() {
       grass: { map: grassMap, normal: grassNormal, rough: grassRough },
       asphalt: { map: asphMap, normal: asphNormal, rough: asphRough },
       mud: { map: mudMap, normal: mudNormal, rough: mudRough },
+      house,
     },
     models: { nature: natureGLBs, racing: racingGLTFs },
   };

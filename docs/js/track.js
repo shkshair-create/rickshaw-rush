@@ -22,6 +22,38 @@ export const LAKE = { x: 430, z: 1000, r: 205 };
 export const SUMMIT = { x: 150, z: -1010 };
 export const TOWN = { x: 1080, z: -330, ring: 120 };
 
+// River: a winding stream from the inland plains into the lake. Its bed is cut into the terrain,
+// and roads that cross it are lifted onto bridge decks.
+export const RIVER_HALF = 9.5; // half width of the water surface
+const RIVER_CTRL = [[-160, -160], [-60, 80], [40, 300], [110, 470], [140, 600], [200, 760], [250, 930]];
+export const RIVER = (() => {
+  const c = new THREE.CatmullRomCurve3(RIVER_CTRL.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal');
+  return c.getSpacedPoints(Math.round(c.getLength() / 10)).map((p) => [p.x, p.z]);
+})();
+const RIVER_BOX = [
+  Math.min(...RIVER.map((p) => p[0])) - 30,
+  Math.min(...RIVER.map((p) => p[1])) - 30,
+  Math.max(...RIVER.map((p) => p[0])) + 30,
+  Math.max(...RIVER.map((p) => p[1])) + 30,
+];
+// Distance to the river centre line. 999 outside the river's box (it is only used within 30 m).
+export function riverDist(x, z) {
+  if (x < RIVER_BOX[0] || z < RIVER_BOX[1] || x > RIVER_BOX[2] || z > RIVER_BOX[3]) return 999;
+  let best = Infinity;
+  for (let i = 0; i < RIVER.length - 1; i++) {
+    const ax = RIVER[i][0];
+    const az = RIVER[i][1];
+    const vx = RIVER[i + 1][0] - ax;
+    const vz = RIVER[i + 1][1] - az;
+    const t = Math.min(1, Math.max(0, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz)));
+    const dx = ax + vx * t - x;
+    const dz = az + vz * t - z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < best) best = d2;
+  }
+  return Math.sqrt(best);
+}
+
 function smooth01(a, b, x) {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -60,6 +92,11 @@ export function baseHeight(x, z) {
   let h = 10 * (fbm(x / 240, z / 240, 3) - 0.5) + 3 * Math.sin(x / 170) * Math.cos(z / 210);
   const m = gauss(x, z, SUMMIT.x, SUMMIT.z, 190);
   h += 118 * m + 30 * (fbm(x / 70, z / 70, 11) - 0.5) * smooth01(0.05, 0.4, m);
+  const rd = riverDist(x, z);
+  if (rd < 16) {
+    const c = 1 - smooth01(7, 16, rd); // 1 in the channel
+    h = h * (1 - c) + (WATER_Y - 1.4) * c;
+  }
   const dl = Math.hypot(x - LAKE.x, z - LAKE.z);
   const bowl = smooth01(240, 175, dl);
   const bowlH = -4 - 1.5 * (1 - smooth01(0, LAKE.r, dl));
@@ -156,6 +193,15 @@ for (const r of roads) {
     }
     SY[r.start + k] = sum / cnt;
   }
+}
+
+// Roads near the river are lifted onto a deck, so cars cross the water (the lifting fades out over 30 m).
+for (let i = 0; i < NS; i++) {
+  const rd = riverDist(sx[i], sz[i]);
+  if (rd >= 30) continue;
+  const deck = WATER_Y + 1.6;
+  const w = 1 - smooth01(12, 30, rd);
+  if (SY[i] < deck) SY[i] += (deck - SY[i]) * w;
 }
 
 // Grid of sample indices so nearest() is cheap.

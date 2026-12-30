@@ -2,6 +2,7 @@
 // the town market (Kenney Racing Kit props), the lake, delivery stops, checkpoints, pads, coins, dust and the minimap.
 import * as THREE from 'three';
 import { buildPeople, updatePeople } from './people.js';
+import { buildDecor } from './decor.js';
 import {
   ROAD_HALF, WATER_Y, LAKE, REGIONS, SUMMIT, TOWN, MAP_CX, MAP_CZ, MAP_HALF,
   MAIN_COUNT, net, groundY, nearest, at, loopIndexAt, regionAt, fbm, nextSample,
@@ -366,50 +367,12 @@ float rwNoise(vec2 p) {
     return { asphalt: make(asph), edges: make(edge) };
   }
 
-  // Village houses (instanced, built once near the start).
-  const houseColors = [0xf2e3c6, 0xe8b07a, 0xc8dbe0, 0xf0d27a, 0xd98c6b, 0xbfd7a8];
-  const houses = [];
-  for (let k = -5; k <= 5; k++) {
-    for (const side of [-1, 1]) {
-      if (rand() < 0.3) continue;
-      const i = (((k * 6) % MAIN_COUNT) + MAIN_COUNT) % MAIN_COUNT;
-      const nx = -TZ[i];
-      const nz = TX[i];
-      const off = side * (ROAD_HALF + 9 + rand() * 3);
-      const x = SX[i] + nx * off;
-      const z = SZ[i] + nz * off;
-      houses.push({ x, z, y: groundY(x, z) - 0.05, rot: Math.atan2(TX[i], TZ[i]) + (rand() - 0.5) * 0.3, color: houseColors[houses.length % houseColors.length], s: 0.9 + rand() * 0.25 });
-    }
-  }
-  world.houses = houses;
-  if (houses.length) {
-    const houseGeo = new THREE.BoxGeometry(4.6, 3.2, 4.2);
-    houseGeo.translate(0, 1.6, 0);
-    const roofGeo = new THREE.ConeGeometry(3.8, 2.2, 4);
-    roofGeo.rotateY(Math.PI / 4);
-    roofGeo.translate(0, 4.2, 0);
-    const hMesh = new THREE.InstancedMesh(houseGeo, new THREE.MeshStandardMaterial({ roughness: 0.85, color: 0xffffff }), houses.length);
-    const rMesh = new THREE.InstancedMesh(roofGeo, new THREE.MeshStandardMaterial({ roughness: 0.6, color: 0x9a4a32 }), houses.length);
-    const m4 = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const s = new THREE.Vector3();
-    const c = new THREE.Color();
-    houses.forEach((h, i) => {
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), h.rot);
-      s.setScalar(h.s);
-      m4.compose(new THREE.Vector3(h.x, h.y, h.z), q, s);
-      hMesh.setMatrixAt(i, m4);
-      rMesh.setMatrixAt(i, m4);
-      c.setHex(h.color);
-      hMesh.setColorAt(i, c);
-    });
-    hMesh.castShadow = true;
-    hMesh.receiveShadow = true;
-    rMesh.castShadow = true;
-    hMesh.frustumCulled = false;
-    rMesh.frustumCulled = false;
-    scene.add(hMesh, rMesh);
-  }
+  // Village houses, shops, bus shelters, street lamps, the river and its bridges (see decor.js).
+  const decor = buildDecor(scene, tex.house);
+  world.houses = decor.houses;
+  const houses = world.houses;
+  world.decorObstacles = decor.obstacles;
+  world.decor = decor;
 
   // ---- Props by chunk (instanced, shared part geometry) ----
   const partCache = {};
@@ -865,9 +828,9 @@ float rwNoise(vec2 p) {
         if (ch && ch.solids) for (const c of ch.solids) out.push(c);
       }
     }
-    for (const h of world.houses) {
-      if (Math.abs(h.x - x) > 12 || Math.abs(h.z - z) > 12) continue;
-      out.push({ box: true, x: h.x, z: h.z, rot: h.rot, hx: 2.3 * h.s, hz: 2.1 * h.s });
+    for (const o of world.decorObstacles || []) {
+      if (Math.abs(o.x - x) > 14 || Math.abs(o.z - z) > 14) continue;
+      out.push(o);
     }
     return out;
   };
