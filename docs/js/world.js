@@ -747,7 +747,7 @@ float rwNoise(vec2 p) {
   const dGeo = new THREE.BufferGeometry();
   const dPos = new Float32Array(DUST * 3);
   dGeo.setAttribute('position', new THREE.BufferAttribute(dPos, 3));
-  const dMat = new THREE.PointsMaterial({ color: 0xe9c79a, size: 1.1, transparent: true, opacity: 0.55, depthWrite: false, sizeAttenuation: true });
+  const dMat = new THREE.PointsMaterial({ color: 0xd8c6a6, size: 0.5, transparent: true, opacity: 0.32, depthWrite: false, sizeAttenuation: true });
   const dust = new THREE.Points(dGeo, dMat);
   dust.frustumCulled = false;
   scene.add(dust);
@@ -882,10 +882,10 @@ export function emitDust(world, x, y, z, speed) {
   d.pos[i * 3] = x;
   d.pos[i * 3 + 1] = y + 0.2;
   d.pos[i * 3 + 2] = z;
-  d.vel[i * 3] = (Math.random() - 0.5) * 1.5;
-  d.vel[i * 3 + 1] = 0.6 + Math.random() * 0.8;
-  d.vel[i * 3 + 2] = (Math.random() - 0.5) * 1.5 - speed * 0.05;
-  d.life[i] = 0.9 + Math.random() * 0.6;
+  d.vel[i * 3] = (Math.random() - 0.5) * 0.6;
+  d.vel[i * 3 + 1] = 0.25 + Math.random() * 0.35;
+  d.vel[i * 3 + 2] = (Math.random() - 0.5) * 0.6 - speed * 0.02;
+  d.life[i] = 0.35 + Math.random() * 0.3; // short-lived: a puff, not a cloud
 }
 
 export function updateDust(world, dt) {
@@ -903,5 +903,5 @@ export function updateDust(world, dt) {
     d.vel[i * 3 + 1] -= 0.5 * dt;
   }
   d.points.geometry.attributes.position.needsUpdate = true;
-  d.points.material.opacity = 0.55;
+  d.points.material.opacity = 0.32;
 }

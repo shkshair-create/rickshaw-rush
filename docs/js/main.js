@@ -360,7 +360,7 @@ let curBuilt = null;
 let vehGLTFs = null;
 let wheelRoll = 0;
 let vehMsg = '';
-const STAT_MAX = { top: 40, boost: 56, turn: 2.2, mass: 5.6 };
+const STAT_MAX = { top: 56, boost: 72, turn: 2.2, mass: 5.6 };
 function loadOwned() {
   try {
     const list = JSON.parse(localStorage.getItem('rr-owned') || '[]');
@@ -396,8 +396,8 @@ function addWallet(n) {
 function applyUpgrades() {
   const b = curDef.stats;
   const st = vehicle.stats;
-  st.top = b.top + 2 * upg.speed;
-  st.accel = b.accel + 0.6 * upg.speed;
+  st.top = b.top + 3 * upg.speed;
+  st.accel = b.accel + 0.8 * upg.speed;
   st.boostTop = b.boostTop + 3 * upg.boost;
   st.boostAccel = b.boostAccel;
   st.drain = b.drain * (1 - 0.12 * upg.boost);
@@ -768,8 +768,8 @@ function buildRamps() {
 function resetAir() {
   Object.assign(air, { on: false, h: 0, vy: 0, pitch: 0, roll: 0, pAcc: 0, rAcc: 0, t: 0, ramp: -1 });
 }
-function startAir(speed, k) {
-  Object.assign(air, { on: true, h: 0.02, vy: 4 + speed * 0.22, pitch: 0, roll: 0, pAcc: 0, rAcc: 0, t: 0, ramp: k });
+function startAir(speed, k, h0 = 0.02) {
+  Object.assign(air, { on: true, h: h0, vy: 4 + speed * 0.22, pitch: 0, roll: 0, pAcc: 0, rAcc: 0, t: 0, ramp: k });
   game.jumps++;
   sound.blip(260, 620, 0.3, 0.14);
 }
@@ -789,7 +789,8 @@ function checkRamps(dt) {
     if (along < -1.5 || along > 2.5 || Math.abs(side) > ROAD_HALF) continue;
     if (Math.cos(vehicle.heading - r.heading) < 0.6) continue;
     r.cool = 4;
-    startAir(vehicle.speed, k);
+    // Launch from the ramp surface (it rises 1.3 m over its 5 m length), so the car does not sink into it
+    startAir(vehicle.speed, k, Math.max(0.02, 1.3 * Math.min(1, Math.max(0, along) / 5)));
     return;
   }
 }
@@ -967,7 +968,8 @@ function playStep(dt) {
   // Traffic: a touch with a car costs time and coins, and shakes the screen
   crashCool = Math.max(0, crashCool - dt);
   const heavy = curDef.stats.mass >= 2.3; // trucks and buses push cars aside and lose less time
-  const hits = traffic.update(dt, vehicle.x, vehicle.z, vehicle.speed, heavy);
+  const rawHits = traffic.update(dt, vehicle.x, vehicle.z, vehicle.speed, heavy);
+  const hits = air.h > 1.2 ? [] : rawHits; // flying over a car does not count as a hit
   if (hits.length && crashCool <= 0) {
     crashCool = CRASH_COOLDOWN;
     const h = hits[0];
@@ -1094,15 +1096,15 @@ function playStep(dt) {
 
   // Dust from the back wheels on dirt or road when moving fast enough
   game.dustT -= dt;
-  if (vehicle.speed > 5 && game.dustT <= 0) {
-    // Boost throws up more and faster dust, so the trail reads as a burst
-    game.dustT = boosting ? 0.025 : 0.05;
+  if (vehicle.speed > 7 && !air.on && game.dustT <= 0) {
+    // Small, thin puffs from the back wheels only; boost makes them a little more, never a cloud
+    game.dustT = boosting ? 0.06 : 0.12;
     const rx = Math.cos(vehicle.heading);
     const rz = -Math.sin(vehicle.heading);
     const bx = vehicle.x - Math.sin(vehicle.heading) * 1.2;
     const bz = vehicle.z - Math.cos(vehicle.heading) * 1.2;
     const gy = groundY(bx, bz);
-    const puff = boosting ? vehicle.speed * 1.6 : vehicle.speed;
+    const puff = boosting ? vehicle.speed * 0.8 : vehicle.speed * 0.5;
     emitDust(world, bx + rx * 0.7, gy, bz + rz * 0.7, puff);
     emitDust(world, bx - rx * 0.7, gy, bz - rz * 0.7, puff);
   }
@@ -1197,7 +1199,9 @@ function updateCamera(dt, boosting, turntableT) {
   camera.position.copy(camPos);
   camLook.set(vehicle.x + fx * 6, vehicle.y + 1.2, vehicle.z + fz * 6);
   camera.lookAt(camLook);
-  const targetFov = 62 + (boosting ? 13 : 0) + sp * 0.1;
+  // The view widens when you go fast or boost, so speed feels like speed
+  const fast = Math.min(1, Math.max(0, (vehicle.speed - 12) / 22));
+  const targetFov = 62 + (boosting ? 14 : 0) + fast * 9;
   fovNow += (targetFov - fovNow) * (1 - Math.exp(-4 * dt));
   camera.fov = fovNow;
   camera.updateProjectionMatrix();
@@ -1252,6 +1256,12 @@ function frame(stamp) {
   }
   updateCamera(dt, boosting, t);
   // Crash shake: a random offset that dies away (the camera pose is rebuilt every frame, so it does not add up)
+  // Going very fast adds a faint constant tremor (a few centimetres), on top of crash shakes
+  const rush = state === 'play' ? Math.max(0, (vehicle.speed - 24) / 20) * 0.12 : 0;
+  if (rush > 0.001) {
+    camera.position.x += (Math.random() - 0.5) * rush * 0.5;
+    camera.position.y += (Math.random() - 0.5) * rush * 0.3;
+  }
   if (shake > 0.001) {
     camera.position.x += (Math.random() - 0.5) * shake * 0.5;
     camera.position.y += (Math.random() - 0.5) * shake * 0.3;

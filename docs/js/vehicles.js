@@ -11,41 +11,41 @@ export const VEHICLE_FILES = ['sedan-sports', 'suv-luxury', 'race-future', 'truc
 export const VEHICLES = [
   {
     id: 'rickshaw', name: 'Auto rickshaw', price: 0, kind: 'rickshaw', len: 2.8, wheelR: 0.3, camBack: 7.2, camUp: 3.1,
-    stats: { top: 25, boostTop: 38, accel: 8.5, boostAccel: 15, turn: 1.85, drain: 24, mass: 1.0 },
+    stats: { top: 32, boostTop: 50, accel: 10.5, boostAccel: 19, turn: 1.85, drain: 24, mass: 1.0 },
     desc: 'Halki gaadi. Gali mein aasaani se mudti hai.',
   },
   {
     id: 'sedan', name: 'Luxury sedan', price: 200, kind: 'kenney', model: 'sedan-sports', len: 4.6, wheelR: 0.3,
     paint: 0xf2efe6, glow: 0xbfe9ff, camBack: 8.2, camUp: 3.0,
-    stats: { top: 30, boostTop: 42, accel: 11, boostAccel: 18, turn: 1.9, drain: 24, mass: 1.5 },
+    stats: { top: 40, boostTop: 56, accel: 13, boostAccel: 22, turn: 1.9, drain: 24, mass: 1.5 },
     desc: 'Safed chamakdaar sedan, chrome pahiye aur roshni wali headlights.',
   },
   {
     id: 'supercar', name: 'Supercar', price: 700, kind: 'kenney', model: 'race-future', len: 4.4, wheelR: 0.3,
     paint: 0xe0202c, glow: 0x6ff0ff, under: 0x2fd6ff, camBack: 8.0, camUp: 2.6,
-    stats: { top: 38, boostTop: 54, accel: 15, boostAccel: 22, turn: 2.0, drain: 26, mass: 1.7 },
+    stats: { top: 50, boostTop: 70, accel: 17, boostAccel: 25, turn: 2.0, drain: 26, mass: 1.7 },
     desc: 'Sabse tez. Neeche neon roshni, boost bhi zyada.',
   },
   {
     id: 'suv', name: 'Luxury SUV', price: 400, kind: 'kenney', model: 'suv-luxury', len: 5.0, wheelR: 0.3,
     paint: 0x2a3446, glow: 0xffe2b0, camBack: 8.6, camUp: 3.6,
-    stats: { top: 27, boostTop: 38, accel: 9.5, boostAccel: 15, turn: 1.6, drain: 24, mass: 2.3 },
+    stats: { top: 34, boostTop: 48, accel: 11, boostAccel: 17, turn: 1.6, drain: 24, mass: 2.3 },
     desc: 'Bada aur shaan wala. Mod par thoda dheere mudta hai.',
   },
   {
     id: 'pickup', name: 'Pickup truck', price: 300, kind: 'kenney', model: 'truck-flat', len: 5.2, wheelR: 0.3,
     paint: 0xe8a13a, glow: 0xffe2b0, camBack: 8.6, camUp: 3.6,
-    stats: { top: 25, boostTop: 36, accel: 7.5, boostAccel: 13, turn: 1.5, drain: 24, mass: 2.4 },
+    stats: { top: 32, boostTop: 46, accel: 9, boostAccel: 15, turn: 1.5, drain: 24, mass: 2.4 },
     desc: 'Pickup. Saman dhoh leti hai, kachche raaste par achhi chalti hai.',
   },
   {
     id: 'truck', name: 'Cargo truck', price: 600, kind: 'truck', len: 10, wheelR: 0.55, camBack: 12, camUp: 4.8,
-    stats: { top: 19, boostTop: 26, accel: 4.5, boostAccel: 7, turn: 1.2, drain: 22, mass: 5.0 },
+    stats: { top: 24, boostTop: 33, accel: 5.5, boostAccel: 8, turn: 1.2, drain: 22, mass: 5.0 },
     desc: 'Bhaari truck. Dhire chalti hai, par gaadiyon ko dhakka dekar hata deti hai.',
   },
   {
     id: 'bus', name: 'City bus', price: 800, kind: 'bus', len: 11, wheelR: 0.5, camBack: 13, camUp: 5.0,
-    stats: { top: 17, boostTop: 24, accel: 3.8, boostAccel: 6, turn: 1.2, drain: 22, mass: 5.5 },
+    stats: { top: 22, boostTop: 31, accel: 4.8, boostAccel: 7, turn: 1.2, drain: 22, mass: 5.5 },
     desc: 'Sabse bhari. Traffic ko seedha cheerti hai, mod dheere lene padte hain.',
   },
 ];
