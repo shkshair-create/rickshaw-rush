@@ -92,6 +92,51 @@ report.checks.end = end;
 report.checks.gl = await page.evaluate(() => ({ calls: __rr.gl.render.calls, triangles: __rr.gl.render.triangles }));
 report.checks.distanceMoved = Math.round(Math.hypot(end.x - start.x, end.z - start.z));
 
+// Traffic: every car should stay on the asphalt, and a touch should cost time and coins
+report.checks.traffic = await page.evaluate(async () => {
+  const { nearest } = await import('./js/track.js');
+  const list = __rr.traffic.list;
+  let off = 0;
+  let maxOff = 0;
+  for (const c of list) {
+    const n = nearest(c.x, c.z);
+    if (n.d > 3.5) off++;
+    maxOff = Math.max(maxOff, n.d);
+  }
+  return { cars: list.length, offRoad: off, maxOffRoadDist: Math.round(maxOff * 10) / 10, visible: list.filter((c) => c.root.visible).length };
+});
+// Run the car into a traffic car to check the crash
+await page.evaluate(() => {
+  const c = __rr.traffic.list[0];
+  __rr.vehicle.x = c.x;
+  __rr.vehicle.z = c.z;
+  __rr.vehicle.speed = 0;
+  __rr.game.time = 100;
+  window.__preCoins = __rr.wallet;
+});
+await new Promise((r) => setTimeout(r, 2500));
+report.checks.crash = await page.evaluate(() => ({ time: __rr.game.time, coinsBefore: window.__preCoins, coinsAfter: __rr.wallet, shake: __rr.shake, flash: __rr.hitFlash, state: __rr.state }));
+// Upgrades: give coins and buy one level
+await page.evaluate(() => { __rr.addWallet(200); __rr.buyUpg('speed'); });
+report.checks.upgrade = await page.evaluate(() => ({ speedLevel: __rr.upg.speed, top: __rr.vehicle.stats.top, saved: localStorage.getItem('rr-upg') }));
+// Screenshot next to a traffic car ahead
+await page.evaluate(() => {
+  const c = __rr.traffic.list[1];
+  __rr.vehicle.x = c.x - Math.sin(c.root.rotation.y) * 9;
+  __rr.vehicle.z = c.z - Math.cos(c.root.rotation.y) * 9;
+  __rr.vehicle.heading = c.root.rotation.y;
+  __rr.vehicle.speed = 0;
+  __rr.snap();
+});
+await new Promise((r) => setTimeout(r, 2500));
+await page.screenshot({ path: join(outDir, 'traffic.png') });
+
+// Pause menu
+await page.evaluate(() => __rr.setPaused());
+await new Promise((r) => setTimeout(r, 800));
+await page.screenshot({ path: join(outDir, 'pause.png') });
+await page.evaluate(() => __rr.setPaused());
+
 // Mobile-sized view
 await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 await new Promise((r) => setTimeout(r, 1200));

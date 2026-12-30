@@ -105,3 +105,22 @@ html, body {
 .ctl.gas { width: 92px; height: 92px; }
 .ctl.boost-btn { width: 74px; height: 74px; border-color: rgba(143,230,255,0.6); }
 .ctl.brake { width: 74px; }
+
+/* Step B additions: flash on crash, parcel line, garage/upgrades, pause */
+#flash {
+  position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 2;
+  background: radial-gradient(ellipse at center, rgba(255,40,30,0) 30%, rgba(255,40,30,0.55) 100%);
+}
+.parcel {
+  position: absolute; top: 160px; left: 50%; transform: translateX(-50%); white-space: nowrap;
+  padding: 5px 12px; border-radius: 10px; background: rgba(18,10,6,0.6); color: #ffe2b8;
+  font-size: 13px; font-weight: 700; border: 1px solid rgba(255,190,110,0.2);
+}
+.parcel:empty { display: none; }
+.garage { margin-top: 14px; text-align: left; }
+.garage-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.garage-coins { font-size: 14px; color: #ffe2b8; }
+.shop-btn { font-size: 14px; padding: 10px 12px; margin: 6px 0; text-align: left; }
+.shop-btn:disabled { opacity: 0.45; cursor: default; }
+.shop-note { min-height: 18px; font-size: 13px; color: #ffd08a; margin-top: 4px; text-align: center; }
+.pause-coins { font-size: 16px; color: #ffe2b8; margin: 8px 0 4px; }

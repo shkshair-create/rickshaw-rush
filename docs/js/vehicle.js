@@ -9,6 +9,21 @@ export class Vehicle {
     this.fwd = 0; // forward speed, m/s (negative = reversing)
     this.lat = 0; // sideways speed, m/s
     this.steerAmt = 0; // -1..1 for body roll
+    // Tuning, changed by the upgrades in main.js
+    this.stats = { top: 22, boostTop: 34, accel: 8.5, boostAccel: 15, turn: 1.85, drain: 24 };
+  }
+
+  // A hit from a traffic car: slow down and move the rickshaw a little away from the car.
+  bump(fromX, fromZ) {
+    let dx = this.x - fromX;
+    let dz = this.z - fromZ;
+    const d = Math.hypot(dx, dz) || 1;
+    dx /= d;
+    dz /= d;
+    this.x += dx * 1.2;
+    this.z += dz * 1.2;
+    this.vx *= 0.3;
+    this.vz *= 0.3;
   }
 
   reset(x, z, heading) {
@@ -33,8 +48,9 @@ export class Vehicle {
     let lat = this.vx * rx + this.vz * rz;
 
     const boosting = input.boost && input.gas && boostOk;
-    const maxF = (boosting ? 34 : 22) * (onRoad ? 1 : 0.62);
-    const accel = boosting ? 15 : 8.5;
+    const st = this.stats;
+    const maxF = (boosting ? st.boostTop : st.top) * (onRoad ? 1 : 0.62);
+    const accel = boosting ? st.boostAccel : st.accel;
 
     if (input.gas && fwd < maxF) {
       fwd += accel * dt * (1 - Math.max(0, fwd) / (maxF + 4));
@@ -54,7 +70,7 @@ export class Vehicle {
     // Steering works best when moving; reversing flips it like a real vehicle
     const speedFactor = Math.min(1, Math.abs(fwd) / 5);
     const dir = fwd >= -0.2 ? 1 : -1;
-    const turn = input.steer * 1.85 * speedFactor * dir;
+    const turn = input.steer * st.turn * speedFactor * dir;
     this.heading += turn * dt;
     this.steerAmt += (input.steer - this.steerAmt) * Math.min(1, dt * 8);
 

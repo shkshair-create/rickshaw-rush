@@ -20,6 +20,7 @@
 <body>
   <div id="scene"></div>
   <div id="vignette"></div>
+  <div id="flash"></div>
   <div id="speedlines"></div>
 
   <!-- Loading -->
@@ -37,9 +38,13 @@
       <div class="brand big">Rickshaw Rush</div>
       <p class="tag">Pahadon aur gaaon ke raaste se parcel pahunchao. Samay khatam hone se pehle.</p>
       <button id="start-btn" class="btn primary">Shuru karo</button>
+      <div class="garage">
+        <div class="garage-head"><span class="label">Garage</span> <span class="garage-coins">Coins: <b id="hud-coins-title">0</b></span></div>
+        <div id="shop-title"></div>
+      </div>
       <div class="keys">
         <span>Keyboard: Arrow keys ya WASD se chalao, Space se boost, R se restart</span>
-        <span>Phone: neeche ke buttons se chalao, boost aur brake bhi wahin hain</span>
+        <span>H se horn, P ya Esc se pause. Phone: neeche ke buttons se chalao, boost aur brake bhi wahin hain</span>
       </div>
     </div>
   </div>
@@ -47,6 +52,10 @@
   <!-- HUD -->
   <div id="hud" class="hud hidden">
     <div class="hud-top">
+      <div class="stat">
+        <div class="label">Coins</div>
+        <div id="hud-coins" class="value">0</div>
+      </div>
       <div class="stat">
         <div class="label">Samay</div>
         <div id="hud-time" class="value big">120</div>
@@ -66,6 +75,7 @@
       <button id="mute-btn" class="mini">Sound on</button>
     </div>
     <div id="msg" class="toast"></div>
+    <div id="parcel" class="parcel"></div>
     <canvas id="minimap" class="minimap" width="320" height="320" aria-label="Map"></canvas>
     <div class="compass">
       <div id="arrow" class="arrow">&#9650;</div>
@@ -87,6 +97,7 @@
       <button class="ctl" data-ctl="right" aria-label="Right">&#9654;</button>
     </div>
     <div class="pad right">
+      <button class="ctl horn" data-ctl="horn" aria-label="Horn">Horn</button>
       <button class="ctl brake" data-ctl="brake" aria-label="Brake">Brake</button>
       <button class="ctl boost-btn" data-ctl="boost" aria-label="Boost">Boost</button>
       <button class="ctl gas" data-ctl="gas" aria-label="Gas">Gas</button>
@@ -98,6 +109,8 @@
     <div class="card">
       <div class="brand">Pause</div>
       <button id="resume-btn" class="btn primary">Chalu karo</button>
+      <div class="pause-coins" id="pause-coins">Coins: 0</div>
+      <button id="pause-mute" class="btn">Sound on</button>
       <button id="restart-btn" class="btn">Restart</button>
     </div>
   </div>
@@ -111,7 +124,12 @@
         <div><div class="label">Best</div><div id="over-best" class="value">0</div></div>
         <div><div class="label">Deliveries</div><div id="over-deliv" class="value">0</div></div>
       </div>
+      <div class="pause-coins">Coins: <b id="over-coins">0</b></div>
       <p id="over-note" class="tag"></p>
+      <div class="garage">
+        <div class="garage-head"><span class="label">Garage: upgrade lo</span></div>
+        <div id="shop-over"></div>
+      </div>
       <button id="again-btn" class="btn primary">Phir se khelo</button>
     </div>
   </div>

@@ -6,12 +6,13 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { nearest, groundY, at, MAIN_COUNT } from './track.js';
+import { nearest, groundY, at, regionAt, MAIN_COUNT } from './track.js';
 import { buildWorld, emitDust, updateDust, RACING_NAMES, CHECK_COUNT } from './world.js';
 import { Vehicle } from './vehicle.js';
 import { Input } from './input.js';
 import { Sound } from './audio.js';
 import { makeDriver, PEOPLE_FILES, DRIVER_FILE } from './people.js';
+import { buildTraffic, TRAFFIC_FILES } from './traffic.js';
 
 const NATURE = [
   'tree_default', 'tree_oak', 'tree_pineRoundA', 'tree_pineTallA', 'tree_fat', 'tree_pineSmallA',
@@ -27,16 +28,31 @@ const MODEL_YAW = 0; // rotation so the rickshaw faces the direction of travel
 const SKY_R = 880; // sky dome radius, kept inside the camera far plane
 const FOG_NEAR = 160;
 const FOG_FAR = 540;
+const CRASH_TIME = 3; // seconds lost on a traffic hit
+const CRASH_COINS = 10; // wallet coins lost on a traffic hit
+const CRASH_COOLDOWN = 1.0; // at most one crash per second
+const EXPRESS_TIME = 50; // seconds to deliver an express parcel after pickup
+const EXPRESS_TIP = 120; // score for an on-time express delivery
+const EXPRESS_WALLET = 20;
+const PARCEL_VALUE = { normal: 150, fragile: 220, express: 150, passenger: 130 };
+const UPG_MAX = 3;
+const UPG = {
+  speed: { name: 'Speed', base: 30 },
+  boost: { name: 'Boost', base: 40 },
+  handle: { name: 'Handling', base: 35 },
+};
 
 const $ = (id) => document.getElementById(id);
 const ui = {
   loader: $('loader'), bar: $('bar'), loadText: $('load-text'),
   title: $('title'), over: $('over'), pause: $('pause'),
   hud: $('hud'), time: $('hud-time'), score: $('hud-score'), best: $('hud-best'), deliv: $('hud-deliv'),
+  coins: $('hud-coins'), parcel: $('parcel'),
   boost: $('boost-fill'), msg: $('msg'), arrow: $('arrow'), dist: $('arrow-dist'), target: $('target-label'),
   overScore: $('over-score'), overBest: $('over-best'), overDeliv: $('over-deliv'), overNote: $('over-note'),
+  overCoins: $('over-coins'), pauseCoins: $('pause-coins'), pauseMute: $('pause-mute'),
   speed: $('speedlines'), touch: $('touch'), canvasWrap: $('scene'), mute: $('mute-btn'),
-  minimap: $('minimap'),
+  minimap: $('minimap'), flash: $('flash'), shopTitle: $('shop-title'), shopOver: $('shop-over'),
 };
 const mmCtx = ui.minimap.getContext('2d');
 
@@ -44,6 +60,11 @@ const sound = new Sound();
 const input = new Input();
 let state = 'loading'; // loading | title | play | paused | over
 let msgTimer = 0;
+let shake = 0; // camera shake strength, decays every frame
+let hitFlash = 0; // red screen flash after a crash
+let crashCool = 0;
+let regionT = 0;
+let shopMsg = '';
 
 // ---- Renderer ----
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -70,7 +91,7 @@ composer.addPass(new OutputPass());
 
 // ---- Loading ----
 let loaded = 0;
-const TOTAL = 1 + 1 + NATURE.length + RACING_NAMES.length + PEOPLE_FILES.length + 9; // hdr, rickshaw, nature, racing, texture maps
+const TOTAL = 1 + 1 + NATURE.length + RACING_NAMES.length + PEOPLE_FILES.length + TRAFFIC_FILES.length + 9; // hdr, rickshaw, nature, racing, people, traffic, texture maps
 const manager = new THREE.LoadingManager();
 function bumpProgress(label) {
   loaded++;
@@ -136,10 +157,15 @@ async function loadAll() {
   for (const name of PEOPLE_FILES) {
     people[name] = await loadGLB('assets/models/characters/' + name + '.glb');
   }
+  const trafficGLTFs = {};
+  for (const name of TRAFFIC_FILES) {
+    trafficGLTFs[name] = await loadGLB('assets/models/traffic/' + name + '.glb');
+  }
   return {
     hdr,
     rickshaw,
     people,
+    trafficGLTFs,
     tex: {
       grass: { map: grassMap, normal: grassNormal, rough: grassRough },
       asphalt: { map: asphMap, normal: asphNormal, rough: asphRough },
@@ -150,9 +176,11 @@ async function loadAll() {
 }
 
 let world = null;
+let traffic = null;
 let skyDome = null;
 let driver = null;
 const vehicle = new Vehicle();
+const BASE_STATS = { ...vehicle.stats };
 const carRoot = new THREE.Group();
 const carModel = new THREE.Group();
 carRoot.add(carModel);
@@ -234,6 +262,85 @@ function setupWorld(assets) {
 
   world = buildWorld(scene, assets);
   window.__world = world;
+  traffic = buildTraffic(scene, assets.trafficGLTFs);
+}
+
+// ---- Wallet and upgrades (kept in localStorage between rounds) ----
+let wallet = Math.max(0, Math.floor(Number(localStorage.getItem('rr-coins')) || 0));
+function loadUpg() {
+  try {
+    const o = JSON.parse(localStorage.getItem('rr-upg') || '{}');
+    const lv = (k) => Math.min(UPG_MAX, Math.max(0, Math.floor(Number(o[k]) || 0)));
+    return { speed: lv('speed'), boost: lv('boost'), handle: lv('handle') };
+  } catch (e) {
+    return { speed: 0, boost: 0, handle: 0 };
+  }
+}
+let upg = loadUpg();
+
+function addWallet(n) {
+  wallet = Math.max(0, wallet + n);
+  localStorage.setItem('rr-coins', String(wallet));
+}
+
+// Each level changes the vehicle tuning: speed, boost length and drain, and turning.
+function applyUpgrades() {
+  const st = vehicle.stats;
+  st.top = BASE_STATS.top + 2 * upg.speed;
+  st.accel = BASE_STATS.accel + 0.6 * upg.speed;
+  st.boostTop = BASE_STATS.boostTop + 3 * upg.boost;
+  st.drain = BASE_STATS.drain * (1 - 0.12 * upg.boost);
+  st.turn = BASE_STATS.turn + 0.2 * upg.handle;
+}
+applyUpgrades();
+
+function upgCost(k) {
+  return UPG[k].base * (upg[k] + 1);
+}
+
+function renderShop() {
+  for (const box of [ui.shopTitle, ui.shopOver]) {
+    box.textContent = '';
+    for (const k of Object.keys(UPG)) {
+      const b = document.createElement('button');
+      b.className = 'btn shop-btn';
+      const maxed = upg[k] >= UPG_MAX;
+      const cost = upgCost(k);
+      b.textContent = maxed ? UPG[k].name + ': MAX' : UPG[k].name + ' Lv ' + upg[k] + '/' + UPG_MAX + ' - ' + cost + ' coins';
+      b.disabled = maxed || wallet < cost;
+      b.dataset.buy = k;
+      box.appendChild(b);
+    }
+    const note = document.createElement('div');
+    note.className = 'shop-note';
+    note.textContent = shopMsg;
+    box.appendChild(note);
+  }
+  ui.coins.textContent = wallet;
+  $('hud-coins-title').textContent = wallet;
+}
+
+function buyUpg(k) {
+  if (!UPG[k] || upg[k] >= UPG_MAX) return;
+  const cost = upgCost(k);
+  if (wallet < cost) {
+    shopMsg = 'Coins kam hain. Parcel deliver karke kamao.';
+  } else {
+    addWallet(-cost);
+    upg[k]++;
+    localStorage.setItem('rr-upg', JSON.stringify(upg));
+    applyUpgrades();
+    shopMsg = UPG[k].name + ' upgrade ho gaya!';
+    sound.coin();
+  }
+  renderShop();
+}
+
+for (const box of [ui.shopTitle, ui.shopOver]) {
+  box.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-buy]');
+    if (b && !b.disabled) buyUpg(b.dataset.buy);
+  });
 }
 
 // ---- Game state ----
@@ -242,6 +349,7 @@ const game = {
   score: 0,
   deliveries: 0,
   carrying: false,
+  parcel: null, // {type, value, late, deadline}
   cursor: 0,
   boost: 40,
   prevI: 0,
@@ -262,18 +370,23 @@ function startGame() {
   sound.unlock();
   world.resetCoins();
   world.resetFlags();
+  traffic.reset();
   const start = at(0);
   vehicle.reset(start.x, start.z, start.heading);
   game.time = ROUND_TIME;
   game.score = 0;
   game.deliveries = 0;
   game.carrying = false;
+  game.parcel = null;
   game.cursor = 0;
   game.boost = 40;
   game.coinsGot = 0;
   game.checksGot = 0;
   game.elapsed = 0;
   game.prevI = start.i;
+  crashCool = 0;
+  shake = 0;
+  hitFlash = 0;
   state = 'play';
   snapCamera();
   ui.title.classList.add('hidden');
@@ -294,7 +407,10 @@ function gameOver() {
   ui.overScore.textContent = Math.floor(game.score);
   ui.overBest.textContent = Math.floor(best);
   ui.overDeliv.textContent = game.deliveries;
+  ui.overCoins.textContent = wallet;
   ui.overNote.textContent = newBest ? 'Naya best score!' : 'Dobara try karo, rasta yaad ho jayega.';
+  shopMsg = '';
+  renderShop();
   ui.over.classList.remove('hidden');
   ui.touch.classList.add('hidden');
   ui.hud.classList.add('hidden');
@@ -303,6 +419,8 @@ function gameOver() {
 function togglePause() {
   if (state === 'play') {
     state = 'paused';
+    ui.pauseCoins.textContent = 'Coins: ' + wallet;
+    updateMuteLabels();
     ui.pause.classList.remove('hidden');
   } else if (state === 'paused') {
     state = 'play';
@@ -310,12 +428,20 @@ function togglePause() {
   }
 }
 
+function updateMuteLabels() {
+  const t = sound.muted ? 'Sound off' : 'Sound on';
+  ui.mute.textContent = t;
+  ui.pauseMute.textContent = t;
+}
+updateMuteLabels();
+
 input.onAction = (a) => {
   if (a === 'restart' && (state === 'play' || state === 'paused' || state === 'over')) startGame();
   if (a === 'mute') {
-    const m = sound.toggleMute();
-    ui.mute.textContent = m ? 'Sound off' : 'Sound on';
+    sound.toggleMute();
+    updateMuteLabels();
   }
+  if (a === 'horn' && state === 'play') sound.horn();
   if (a === 'pause') togglePause();
   if (a === 'enter') {
     if (state === 'title' || state === 'over') startGame();
@@ -329,10 +455,37 @@ $('again-btn').addEventListener('click', () => startGame());
 $('restart-btn').addEventListener('click', () => startGame());
 $('resume-btn').addEventListener('click', () => togglePause());
 ui.mute.addEventListener('click', () => {
-  const m = sound.toggleMute();
-  ui.mute.textContent = m ? 'Sound off' : 'Sound on';
+  sound.toggleMute();
+  updateMuteLabels();
 });
-ui.mute.textContent = sound.muted ? 'Sound off' : 'Sound on';
+ui.pauseMute.addEventListener('click', () => {
+  sound.toggleMute();
+  updateMuteLabels();
+});
+
+// ---- Parcels ----
+function pickParcel() {
+  const r = Math.random();
+  // Passengers ride along instead of a parcel: they pay a fixed fare on drop
+  const type = r < 0.45 ? 'normal' : r < 0.65 ? 'fragile' : r < 0.8 ? 'express' : 'passenger';
+  return {
+    type,
+    value: PARCEL_VALUE[type],
+    late: false,
+    deadline: type === 'express' ? game.elapsed + EXPRESS_TIME : 0,
+  };
+}
+
+function parcelLabel() {
+  const p = game.parcel;
+  if (!game.carrying || !p) return '';
+  if (p.type === 'express') {
+    return p.late ? 'Express: late' : 'Express: ' + Math.max(0, Math.ceil(p.deadline - game.elapsed)) + ' s';
+  }
+  if (p.type === 'passenger') return 'Passenger, kiraya ' + Math.round(p.value);
+  const name = p.type === 'fragile' ? 'Nazuk parcel' : 'Normal parcel';
+  return name + ', kimat ' + Math.round(p.value);
+}
 
 // ---- Per-frame game logic ----
 const tmpPos = new THREE.Vector3();
@@ -341,7 +494,7 @@ function playStep(dt) {
   const onRoad = info.i >= 0 && info.d < 4.2;
   const boostOk = game.boost > 0;
   const boosting = vehicle.update(dt, input, onRoad, boostOk);
-  if (boosting) game.boost = Math.max(0, game.boost - 24 * dt);
+  if (boosting) game.boost = Math.max(0, game.boost - vehicle.stats.drain * dt);
 
   game.time -= dt;
   game.elapsed += dt;
@@ -349,6 +502,34 @@ function playStep(dt) {
     game.time = 0;
     gameOver();
     return boosting;
+  }
+
+  // Region ambience (wind, market, lake water, birds), checked twice a second
+  regionT -= dt;
+  if (regionT <= 0) {
+    regionT = 0.5;
+    const r = regionAt(vehicle.x, vehicle.z);
+    sound.setRegion(r ? r.name : 'plains');
+  }
+
+  // Traffic: a touch with a car costs time and coins, and shakes the screen
+  crashCool = Math.max(0, crashCool - dt);
+  const hits = traffic.update(dt, vehicle.x, vehicle.z, vehicle.speed);
+  if (hits.length && crashCool <= 0) {
+    crashCool = CRASH_COOLDOWN;
+    const h = hits[0];
+    vehicle.bump(h.x, h.z);
+    game.time -= CRASH_TIME;
+    addWallet(-CRASH_COINS);
+    shake = 0.6;
+    hitFlash = 1;
+    sound.crash();
+    if (game.parcel && game.parcel.type === 'fragile') {
+      game.parcel.value = Math.max(40, game.parcel.value * 0.6);
+      toast('Takkar! -' + CRASH_TIME + ' second, -' + CRASH_COINS + ' coins. Nazuk parcel ki kimat ghati', 2.4);
+    } else {
+      toast('Takkar! -' + CRASH_TIME + ' second, -' + CRASH_COINS + ' coins', 1.8);
+    }
   }
 
   // Coins
@@ -360,6 +541,7 @@ function playStep(dt) {
       c.taken = true;
       game.score += 10;
       game.coinsGot++;
+      addWallet(1);
       game.boost = Math.min(100, game.boost + 3);
       sound.coin();
     }
@@ -397,18 +579,43 @@ function playStep(dt) {
   if (sd < STOP_RADIUS) {
     if (stop.type === 'pickup' && !game.carrying) {
       game.carrying = true;
+      game.parcel = pickParcel();
       game.cursor = (game.cursor + 1) % world.stops.length;
-      toast('Parcel mil gaya! Ab narangi roshni wale drop point par jao', 3);
+      const t = game.parcel.type;
+      const hint = t === 'fragile'
+        ? 'Nazuk parcel mila! Dhire chalao, takkar se kimat ghatti hai'
+        : t === 'express'
+          ? 'Express parcel! ' + EXPRESS_TIME + ' second mein drop karo, tip milega'
+          : t === 'passenger'
+            ? 'Passenger baith gaya! Narangi roshni wale point par utaro, kiraya milega'
+            : 'Parcel mil gaya! Ab narangi roshni wale drop point par jao';
+      toast(hint, 3.2);
       sound.blip(520, 780, 0.2, 0.16);
     } else if (stop.type === 'drop' && game.carrying) {
+      const p = game.parcel;
       game.carrying = false;
       game.deliveries++;
-      game.score += 150;
+      let pay = Math.round(p.value);
+      let msg = (p.type === 'passenger' ? 'Passenger utar gaya! +' : 'Delivery ho gayi! +') + DELIVERY_BONUS_TIME + ' second';
+      if (p.type === 'express' && !p.late) {
+        pay += EXPRESS_TIP;
+        addWallet(EXPRESS_WALLET);
+        msg = 'Express time par! +' + EXPRESS_TIP + ' tip';
+      }
+      game.score += pay;
+      addWallet(Math.floor(p.value / 10));
+      game.parcel = null;
       game.time += DELIVERY_BONUS_TIME;
       game.cursor = (game.cursor + 1) % world.stops.length;
-      toast('Delivery ho gayi! +' + DELIVERY_BONUS_TIME + ' second', 2.6);
+      toast(msg, 2.6);
       sound.deliver();
     }
+  }
+  // Express parcels that run out of time lose their tip
+  const p = game.parcel;
+  if (game.carrying && p && p.type === 'express' && !p.late && game.elapsed > p.deadline) {
+    p.late = true;
+    toast('Express late ho gaya, tip nahi milega', 2.4);
   }
   game.score += vehicle.speed * dt * 0.02;
 
@@ -433,6 +640,8 @@ function updateHUD(dt, boosting) {
   ui.score.textContent = Math.floor(game.score);
   ui.best.textContent = Math.floor(best);
   ui.deliv.textContent = game.deliveries;
+  ui.coins.textContent = wallet;
+  ui.parcel.textContent = parcelLabel();
   ui.boost.style.width = game.boost.toFixed(1) + '%';
   ui.boost.classList.toggle('active', boosting);
   const tgt = world.stops[game.cursor];
@@ -549,6 +758,21 @@ function frame(stamp) {
     sound.setEngine(vehicle.speed / 34, input.gas ? 1 : 0);
   }
   updateCamera(dt, boosting, t);
+  // Crash shake: a random offset that dies away (the camera pose is rebuilt every frame, so it does not add up)
+  if (shake > 0.001) {
+    camera.position.x += (Math.random() - 0.5) * shake * 0.5;
+    camera.position.y += (Math.random() - 0.5) * shake * 0.3;
+    shake *= Math.exp(-6 * dt);
+  } else {
+    shake = 0;
+  }
+  if (hitFlash > 0.01) {
+    ui.flash.style.opacity = hitFlash.toFixed(2);
+    hitFlash *= Math.exp(-4 * dt);
+  } else if (ui.flash.style.opacity !== '0') {
+    hitFlash = 0;
+    ui.flash.style.opacity = '0';
+  }
   if (skyDome) skyDome.position.copy(camera.position);
   composer.render();
 
@@ -582,6 +806,7 @@ loadAll()
     vehicle.reset(s.x, s.z, s.heading);
     vehicle.y = groundY(s.x, s.z);
     state = 'title';
+    renderShop();
     ui.loader.classList.add('hidden');
     ui.title.classList.remove('hidden');
     requestAnimationFrame((n) => {
@@ -589,9 +814,11 @@ loadAll()
       frame(n);
     });
     window.__rr = {
-      startGame, input, vehicle, game, get state() { return state; }, world, toast, gl: renderer.info,
+      startGame, input, vehicle, game, get state() { return state; }, world, traffic, toast, gl: renderer.info,
       setPaused: togglePause, checks: CHECK_COUNT, mainCount: MAIN_COUNT,
-      camera, carRoot, driver,
+      camera, carRoot, driver, sound, buyUpg, addWallet, snap: snapCamera,
+      get wallet() { return wallet; }, upg, UPG, CRASH_TIME,
+      get shake() { return shake; }, get hitFlash() { return hitFlash; },
     };
   })
   .catch((err) => {

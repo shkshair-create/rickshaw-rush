@@ -6,10 +6,16 @@ Play it at https://shkshair-create.github.io/rickshaw-rush/
 
 ## Controls
 
-- Keyboard: Arrow keys or WASD to drive, Space for boost, R to restart, P or Esc to pause, M to mute.
-- Phone: on-screen buttons at the bottom (left, right, gas, brake, boost).
+- Keyboard: Arrow keys or WASD to drive, Space for boost, H for horn, R to restart, P or Esc to pause, M to mute.
+- Phone: on-screen buttons at the bottom (left, right, gas, brake, boost, horn).
 
-The world is built in streamed chunks. Terrain, roads, trees, rocks, bushes and town props are generated from fixed seeds, so every visit gives the same map. The driver sits in the rickshaw, and pedestrians walk or stand in the village and the market. Customers wait at each delivery point under a floating marker. The characters are stylised low-poly models. Delivery points are on the road and count down by distance; a drop adds time.
+## Play rules
+
+- Parcels come in four kinds: normal, fragile (loses value on every bump), express (drop it within 50 seconds for a tip) and passenger (a fixed fare on drop, no parcel).
+- Traffic cars drive on the main loop, on both sides of the road. A touch costs 3 seconds and 10 coins, and shakes the screen.
+- Coins are kept in the browser (localStorage). Spend them in the garage on the title or game-over screen: speed, boost (longer and cheaper) and handling, up to level 3 each.
+
+The world is built in streamed chunks. Terrain, roads, trees, rocks, bushes and town props are generated from fixed seeds, so every visit gives the same map. The driver sits in the rickshaw, and pedestrians walk or stand in the village and the market. Customers wait at each delivery point under a floating marker. The characters and traffic cars are stylised low-poly models. Delivery points are on the road and count down by distance; a drop adds time.
 
 ## Running locally
 

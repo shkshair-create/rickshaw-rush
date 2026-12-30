@@ -19,6 +19,7 @@ export class Input {
       if (e.code === 'KeyM' && this.onAction) this.onAction('mute');
       if ((e.code === 'KeyP' || e.code === 'Escape') && this.onAction) this.onAction('pause');
       if (e.code === 'Enter' && this.onAction) this.onAction('enter');
+      if (e.code === 'KeyH' && this.onAction) this.onAction('horn');
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.keys.clear());
@@ -27,12 +28,17 @@ export class Input {
       const name = el.dataset.ctl;
       const down = (e) => {
         e.preventDefault();
+        if (name === 'horn') {
+          if (this.onAction) this.onAction('horn');
+          return;
+        }
         this.touch[name] = true;
         el.classList.add('on');
         if (this.onTouch) this.onTouch();
       };
       const up = (e) => {
         e.preventDefault();
+        if (name === 'horn') return;
         this.touch[name] = false;
         el.classList.remove('on');
       };
