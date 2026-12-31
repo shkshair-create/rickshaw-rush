@@ -1976,7 +1976,7 @@ function frame(stamp) {
       driver.inst.visible = !onFoot; // the driver stays in the rickshaw only while you ride it
     }
     if (footRig) {
-      footRig.inst.visible = onFoot && !(railway && railway.riding);
+      footRig.inst.visible = onFoot; // seated in the train too (syncRider sets the seat)
       if (onFoot) {
         footRig.inst.position.set(foot.x, foot.y, foot.z);
         footRig.inst.rotation.y = foot.heading;

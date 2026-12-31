@@ -285,23 +285,24 @@ export function makeDriver(gltf, parent) {
   return p;
 }
 
-// Passengers for a bus: seated on the given seats (x, z in the bus's own metres, floor at floorY), facing forward.
-// The adults load in buildPeople, which can come after the bus is built, so the request waits until then.
-const busJobs = [];
-export function addBusPassengers(inner, key, seats, floorY) {
-  busJobs.push({ inner, key, seats, floorY });
-  flushBusJobs();
+// Seated passengers for a vehicle or carriage: one realistic adult on each seat (x, z in the parent's own metres,
+// the floor at floorY), all facing the parent's +z. The adults load in buildPeople, which can come after the parent is
+// built, so the request waits until then. key makes each passenger's look stable.
+const seatJobs = [];
+export function addSeatedPassengers(parent, key, seats, floorY) {
+  seatJobs.push({ parent, key, seats, floorY });
+  flushSeatJobs();
 }
-function flushBusJobs() {
+function flushSeatJobs() {
   if (!Object.keys(adults).length) return;
-  while (busJobs.length) {
-    const j = busJobs.shift();
+  while (seatJobs.length) {
+    const j = seatJobs.shift();
     j.seats.forEach((s, i) => {
       const rig = spawnCitizen(adultTemplate(j.key + i), 0, 0, 0, 0);
       sitPose(rig, 'lap');
       seatAt(rig, s.x, j.floorY, s.z, 0);
       rig.inst.traverse((o) => { if (o.isMesh) o.userData.noCut = true; });
-      j.inner.add(rig.inst);
+      j.parent.add(rig.inst);
     });
   }
 }
@@ -323,7 +324,7 @@ export function buildPeople(scene, gltfs, world) {
     tpl[name] = makeCitizen(gltfs[name]);
     adults[name] = tpl[name];
   }
-  flushBusJobs(); // buses built before the adults were loaded
+  flushSeatJobs(); // vehicles and carriages built before the adults were loaded
   const names = PEOPLE_FILES;
   const rand = rng(20261230);
   const list = [];

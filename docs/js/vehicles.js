@@ -3,7 +3,7 @@
 // dark tyres with chrome hubs, glowing lamps and (supercar) a coloured underglow. The cargo truck and the bus are built
 // here from boxes and cylinders. Every vehicle has wheels that spin and steer. Forward is +z.
 import * as THREE from 'three';
-import { addBusPassengers } from './people.js';
+import { addSeatedPassengers } from './people.js';
 
 export const VEHICLE_FILES = ['sedan-sports', 'suv-luxury', 'race-future', 'truck-flat', 'police', 'mountain-bike'];
 
@@ -346,7 +346,7 @@ export function buildVehicle(def, gltfs, glowTex) {
   else if (def.kind === 'bike') built = { inner: gltfs[def.model].scene.clone(true), wheels: [] };
   else throw new Error('unknown vehicle kind ' + def.kind);
   const { holder, box: bb } = fit(built.inner, def.len);
-  if (built.riders) addBusPassengers(built.inner, def.id, built.riders, built.floorY); // seated, in the bus's own metres
+  if (built.riders) addSeatedPassengers(built.inner, def.id, built.riders, built.floorY); // seated, in the bus's own metres
   const info = addLights(holder, bb, { ...def, glowTex });
   return { def, group: holder, wheels: built.wheels, box: bb, lamps: info.lamps, under: info.under };
 }

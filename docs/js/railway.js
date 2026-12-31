@@ -5,7 +5,7 @@
 // on foot with E while the train is stopped at the station, ride with a window view, and get off at the station.
 import * as THREE from 'three';
 import { groundY } from './track.js';
-import { makeTemplate, spawn, play, PEOPLE_FILES } from './people.js';
+import { makeTemplate, spawn, play, PEOPLE_FILES, addSeatedPassengers } from './people.js';
 
 const HEAD = -2.57; // line direction, same convention as the road headings (x = sin, z = cos)
 // u runs along the line, v across it (the main road runs along v at the crossing)
@@ -14,6 +14,11 @@ const D0 = -470; // west depot (the line runs inside the depots beyond the rails
 const D1 = 470; // east depot
 const CAR = 17; // metres from one car's centre to the next
 const CARS = 5; // locomotive plus four coaches
+// Seats inside a coach (metres, car space; z is the direction of travel). The car floor top is at 0.5.
+// Three seats hold passengers; the one at the window on the left is kept free for the player.
+const TRAIN_FLOOR = 0.5;
+const TRAIN_SEATS = [{ x: 0.85, z: -3 }, { x: -0.85, z: -3 }, { x: 0.85, z: 3 }];
+const RIDE_SEAT = { x: -0.85, z: 3 };
 const VMAX = 13; // m/s
 const PLAT = { d0: 90, d1: 210, e0: 2.5, e1: 6.5 };
 const STOPS = { E: 200, W: 100 }; // the head of the train stops here going east / west
@@ -105,6 +110,7 @@ export function buildRailway(scene, assets) {
     dark: std(0x22262c),
     roof: std(0x6f7a84),
     glass: new THREE.MeshStandardMaterial({ color: 0xa8dcef, roughness: 0.15, transparent: true, opacity: 0.32, depthWrite: false }),
+    seat: std(0x3d5a80, { roughness: 0.85 }),
     lampOff: std(0x5a1a14),
     lampOn: new THREE.MeshStandardMaterial({ color: 0xff3324, emissive: 0xff2a14, emissiveIntensity: 2.2 }),
     white: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3d6, emissiveIntensity: 1.5 }),
@@ -294,6 +300,13 @@ export function buildRailway(scene, assets) {
     box(2.9, 2.8, 0.1, body, 0, 1.9, 8, g);
     box(2.9, 2.8, 0.1, body, 0, 1.9, -8, g);
     for (const z of [-5.5, 5.5]) box(2.2, 0.5, 1.2, M.dark, 0, 0.15, z, g);
+    if (!loco) {
+      // Bench seats, the same proportions as the bus: cushion at the floor plus 0.4, back behind the sitter.
+      for (const s of [...TRAIN_SEATS, RIDE_SEAT]) {
+        box(0.42, 0.1, 0.42, M.seat, s.x, TRAIN_FLOOR + 0.4, s.z, g);
+        box(0.42, 0.7, 0.08, M.seat, s.x, TRAIN_FLOOR + 0.75, s.z - 0.2, g);
+      }
+    }
     if (loco) {
       box(2.6, 1.3, 3.0, M.dark, 0, 0.95, 9.5, g);
       const ch = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.38, 1.4, 8), M.dark);
@@ -308,6 +321,7 @@ export function buildRailway(scene, assets) {
   const cars = [];
   for (let k = 0; k < CARS; k++) {
     const c = buildCar(k === 0);
+    if (k > 0) addSeatedPassengers(c, 'train' + k, TRAIN_SEATS, TRAIN_FLOOR); // the locomotive has a cab, no seats
     root.add(c);
     cars.push(c);
   }
@@ -413,6 +427,7 @@ export function buildRailway(scene, assets) {
     info() {
       return { head: +st.head.toFixed(1), dir: st.dir, phase: st.phase, hidden: st.hidden, atStop: st.atStop, riding: st.riding, leg: st.leg, speed: +st.speed.toFixed(2) };
     },
+    carNode(k) { return cars[k]; }, // the car's group, for the QA shots
     // Where a passenger stands beside car k's platform-side door
     doorSpot(k) {
       const c = cars[k];
@@ -448,7 +463,7 @@ export function buildRailway(scene, assets) {
     // Keep the character inside the car while riding
     syncRider(foot) {
       const c = cars[st.rideCar];
-      const p = c.localToWorld(new THREE.Vector3(0, 0.5, 0));
+      const p = c.localToWorld(new THREE.Vector3(RIDE_SEAT.x, TRAIN_FLOOR, RIDE_SEAT.z));
       foot.x = p.x;
       foot.y = p.y;
       foot.z = p.z;
@@ -456,7 +471,8 @@ export function buildRailway(scene, assets) {
       foot.vy = 0;
       foot.grounded = true;
       foot.speed = 0;
-      foot.state = 'idle';
+      foot.heading = c.rotation.y; // facing the way the train goes
+      foot.state = 'drive'; // seated (the same seated pose as a driver in a car)
     },
     // Window view: the camera sits in the car and looks out of the side window, turned by the drag
     placeCamera(camera, footYaw) {
