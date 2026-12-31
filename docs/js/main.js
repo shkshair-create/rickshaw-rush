@@ -151,7 +151,9 @@ function toggleQuality() {
 
 // ---- Loading ----
 let loaded = 0;
-const TOTAL = 1 + 1 + NATURE.length + RACING_NAMES.length + PEOPLE_FILES.length + CITIZEN_FILES.length + TRAFFIC_FILES.length + VEHICLE_FILES.length + 9 + 24; // hdr, rickshaw, nature, racing, people, traffic, vehicles, texture maps
+const HOUSE_SETS = ['plaster', 'brick', 'wall_beige', 'roof_clay', 'roof_grey', 'wood_blue', 'floor_tile', 'floor_plank'];
+const PBR_SETS = ['brick_amb', 'plaster_amb', 'roof_tile_amb', 'concrete_amb', 'pavers_amb'];
+const TOTAL = 1 + 1 + NATURE.length + RACING_NAMES.length + PEOPLE_FILES.length + CITIZEN_FILES.length + TRAFFIC_FILES.length + VEHICLE_FILES.length + 9 + (HOUSE_SETS.length + PBR_SETS.length) * 3; // hdr, rickshaw, nature, racing, people, traffic, vehicles, texture maps
 const manager = new THREE.LoadingManager();
 function bumpProgress(label) {
   loaded++;
@@ -193,61 +195,47 @@ function loadHDR(url) {
 
 async function loadAll() {
   ui.loadText.textContent = 'Sadak bana rahe hain...';
-  const [hdr, rickshaw, grassMap, grassNormal, grassRough, asphMap, asphNormal, asphRough, mudMap, mudNormal, mudRough] = await Promise.all([
+  // Every file is requested at once so the slow network is not waited on file by file.
+  const groundSet = (name) => Promise.all([
+    loadTex('assets/textures/' + name + '/color.webp', true),
+    loadTex('assets/textures/' + name + '/normal.webp', false),
+    loadTex('assets/textures/' + name + '/roughness.webp', false),
+  ]).then(([map, normal, rough]) => ({ map, normal, rough }));
+  // PBR sets (colour, normal, roughness): house walls and roofs (Poly Haven, CC0), then extra ambientCG sets.
+  const pbrSet = (base) => Promise.all([
+    loadTex(base + 'color.webp', true),
+    loadTex(base + 'normal.webp', false),
+    loadTex(base + 'rough.webp', false),
+  ]).then(([color, normal, rough]) => ({ color, normal, rough }));
+  const [hdr, rickshaw, grass, asphalt, mud, houseSets, pbrSets, natureList, racingList, peopleList, citizenList, trafficList, vehicleList] = await Promise.all([
     loadHDR('assets/hdri/sky.hdr'),
     loadGLB('assets/models/rickshaw.glb'),
-    loadTex('assets/textures/grass/color.jpg', true),
-    loadTex('assets/textures/grass/normal.jpg', false),
-    loadTex('assets/textures/grass/roughness.jpg', false),
-    loadTex('assets/textures/asphalt/color.jpg', true),
-    loadTex('assets/textures/asphalt/normal.jpg', false),
-    loadTex('assets/textures/asphalt/roughness.jpg', false),
-    loadTex('assets/textures/mud/color.jpg', true),
-    loadTex('assets/textures/mud/normal.jpg', false),
-    loadTex('assets/textures/mud/roughness.jpg', false),
+    groundSet('grass'),
+    groundSet('asphalt'),
+    groundSet('mud'),
+    Promise.all(HOUSE_SETS.map((name) => pbrSet('assets/textures/house/' + name + '/'))),
+    Promise.all(PBR_SETS.map((name) => pbrSet('assets/textures/pbr/' + name + '/'))),
+    Promise.all(NATURE.map((name) => loadGLB('assets/models/nature/' + name + '.glb'))),
+    Promise.all(RACING_NAMES.map((name) => loadGLB('assets/models/racing/' + name + '.gltf'))),
+    Promise.all(PEOPLE_FILES.map((name) => loadGLB('assets/models/characters/' + name + '.glb'))),
+    Promise.all(CITIZEN_FILES.map((name) => loadGLB('assets/models/citizens/' + name + '.glb'))),
+    Promise.all(TRAFFIC_FILES.map((name) => loadGLB('assets/models/traffic/' + name + '.glb'))),
+    Promise.all(VEHICLE_FILES.map((name) => loadGLB('assets/models/vehicles/' + name + '.glb'))),
   ]);
-  // House PBR sets (Poly Haven, CC0): colour, normal and roughness maps for walls, roofs and doors.
   const house = {};
-  for (const name of ['plaster', 'brick', 'wall_beige', 'roof_clay', 'roof_grey', 'wood_blue', 'floor_tile', 'floor_plank']) {
-    const base = 'assets/textures/house/' + name + '/';
-    house[name] = {
-      color: await loadTex(base + 'color.jpg', true),
-      normal: await loadTex(base + 'normal.jpg', false),
-      rough: await loadTex(base + 'rough.jpg', false),
-    };
-  }
-  // Extra CC0 PBR sets (ambientCG, downscaled to 512 px): brick, plaster, roof tiles, concrete and pavers.
-  for (const name of ['brick_amb', 'plaster_amb', 'roof_tile_amb', 'concrete_amb', 'pavers_amb']) {
-    const base = 'assets/textures/pbr/' + name + '/';
-    house[name] = {
-      color: await loadTex(base + 'color.jpg', true),
-      normal: await loadTex(base + 'normal.jpg', false),
-      rough: await loadTex(base + 'rough.jpg', false),
-    };
-  }
+  HOUSE_SETS.forEach((name, i) => { house[name] = houseSets[i]; });
+  PBR_SETS.forEach((name, i) => { house[name] = pbrSets[i]; });
   const natureGLBs = {};
-  for (const name of NATURE) {
-    natureGLBs[name] = await loadGLB('assets/models/nature/' + name + '.glb');
-  }
+  NATURE.forEach((name, i) => { natureGLBs[name] = natureList[i]; });
   const racingGLTFs = {};
-  for (const name of RACING_NAMES) {
-    racingGLTFs[name] = await loadGLB('assets/models/racing/' + name + '.gltf');
-  }
+  RACING_NAMES.forEach((name, i) => { racingGLTFs[name] = racingList[i]; });
   const people = {};
-  for (const name of PEOPLE_FILES) {
-    people[name] = await loadGLB('assets/models/characters/' + name + '.glb');
-  }
-  for (const name of CITIZEN_FILES) {
-    people[name] = await loadGLB('assets/models/citizens/' + name + '.glb');
-  }
+  PEOPLE_FILES.forEach((name, i) => { people[name] = peopleList[i]; });
+  CITIZEN_FILES.forEach((name, i) => { people[name] = citizenList[i]; });
   const trafficGLTFs = {};
-  for (const name of TRAFFIC_FILES) {
-    trafficGLTFs[name] = await loadGLB('assets/models/traffic/' + name + '.glb');
-  }
+  TRAFFIC_FILES.forEach((name, i) => { trafficGLTFs[name] = trafficList[i]; });
   const vehicleGLTFs = {};
-  for (const name of VEHICLE_FILES) {
-    vehicleGLTFs[name] = await loadGLB('assets/models/vehicles/' + name + '.glb');
-  }
+  VEHICLE_FILES.forEach((name, i) => { vehicleGLTFs[name] = vehicleList[i]; });
   return {
     hdr,
     rickshaw,
@@ -255,9 +243,9 @@ async function loadAll() {
     trafficGLTFs,
     vehicleGLTFs,
     tex: {
-      grass: { map: grassMap, normal: grassNormal, rough: grassRough },
-      asphalt: { map: asphMap, normal: asphNormal, rough: asphRough },
-      mud: { map: mudMap, normal: mudNormal, rough: mudRough },
+      grass,
+      asphalt,
+      mud,
       house,
     },
     models: { nature: natureGLBs, racing: racingGLTFs },
@@ -2105,6 +2093,8 @@ loadAll()
       last = n;
       frame(n);
     });
+    // Offline cache for the big files; registered after the title is up so it never delays the start.
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=2026-12-31a').catch(() => {});
     window.__rr = {
       leave: () => leaveVehicle(), enter: () => enterVehicle(), foot, onFoot: () => onFoot, footRig: () => footRig,
       get ramps() { return ramps; }, air, chase, mult, forceChase: () => { if (state === 'play' && policeCar) startChase(); },

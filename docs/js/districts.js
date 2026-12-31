@@ -65,8 +65,27 @@ function facadeTexs(seed) {
     g.fillRect(0, 0, 256, 256);
     for (let j = 0; j < 4; j++) {
       for (let i = 0; i < 4; i++) {
-        g.fillStyle = '#4b5059';
-        g.fillRect(i * cell + 14, j * cell + 12, 36, 42);
+        const x = i * cell + 14;
+        const y = j * cell + 12;
+        // Glass: a blue-grey pane, lighter at the top, with a sheen and a pale frame round it
+        const gr = g.createLinearGradient(0, y, 0, y + 42);
+        gr.addColorStop(0, '#7f9fb3');
+        gr.addColorStop(1, '#2f3f4c');
+        g.fillStyle = gr;
+        g.fillRect(x, y, 36, 42);
+        g.fillStyle = 'rgba(255,255,255,0.28)';
+        g.beginPath();
+        g.moveTo(x + 4, y + 30);
+        g.lineTo(x + 18, y + 4);
+        g.lineTo(x + 24, y + 4);
+        g.lineTo(x + 8, y + 34);
+        g.closePath();
+        g.fill();
+        g.strokeStyle = '#d9dde1';
+        g.lineWidth = 3;
+        g.strokeRect(x + 1, y + 1, 34, 40);
+        g.fillStyle = '#d9dde1';
+        g.fillRect(x + 17, y, 2, 42); // mullion
       }
     }
   });

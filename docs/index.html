@@ -8,6 +8,10 @@
   <meta name="description" content="Rickshaw Rush: deliver parcels in an auto rickshaw through hills and villages. Runs in the browser, works on phones." />
   <title>Rickshaw Rush</title>
   <link rel="stylesheet" href="css/style.css" />
+  <!-- Start the biggest first-load downloads while the page script is still loading. -->
+  <link rel="preload" href="assets/models/rickshaw.glb" as="fetch" crossorigin="anonymous" />
+  <link rel="preload" href="assets/hdri/sky.hdr" as="fetch" crossorigin="anonymous" />
+  <link rel="preload" href="assets/textures/grass/color.webp" as="image" />
   <script type="importmap">
   {
     "imports": {
