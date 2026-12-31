@@ -129,6 +129,26 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth / 2, windo
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
+// Quality: High (the default) or Low. Low draws at one pixel per CSS pixel, with no shadows and no bloom, which
+// is kinder to slow phones and old laptops. The choice is kept on this device.
+let quality = 'high';
+try { quality = localStorage.getItem('rr-quality') === 'low' ? 'low' : 'high'; } catch (e) { /* private mode: this visit only */ }
+function applyQuality() {
+  const low = quality === 'low';
+  renderer.setPixelRatio(low ? 1 : PR);
+  composer.setPixelRatio(low ? 1 : PR);
+  composer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = !low;
+  bloom.enabled = !low;
+  if (sunLight) sunLight.castShadow = !low;
+  for (const el of document.querySelectorAll('.quality-btn')) el.textContent = 'Kwaliti: ' + (low ? 'low' : 'high');
+}
+function toggleQuality() {
+  quality = quality === 'low' ? 'high' : 'low';
+  try { localStorage.setItem('rr-quality', quality); } catch (e) { /* private mode: this visit only */ }
+  applyQuality();
+}
+
 // ---- Loading ----
 let loaded = 0;
 const TOTAL = 1 + 1 + NATURE.length + RACING_NAMES.length + PEOPLE_FILES.length + CITIZEN_FILES.length + TRAFFIC_FILES.length + VEHICLE_FILES.length + 9 + 24; // hdr, rickshaw, nature, racing, people, traffic, vehicles, texture maps
@@ -934,6 +954,7 @@ $('again-btn').addEventListener('click', () => startGame());
 $('restart-btn').addEventListener('click', () => startGame(game.tour));
 for (const el of document.querySelectorAll('.tour-btn')) el.addEventListener('click', () => startGame(true));
 for (const el of document.querySelectorAll('.light-btn')) el.addEventListener('click', () => toggleDusk());
+for (const el of document.querySelectorAll('.quality-btn')) el.addEventListener('click', () => toggleQuality());
 $('pause-hud').addEventListener('click', () => togglePause());
 $('photo-btn').addEventListener('click', () => togglePhoto());
 $('photo-exit').addEventListener('click', () => togglePhoto(false));
@@ -2068,6 +2089,7 @@ loadAll()
   .then((assets) => {
     setupWorld(assets);
     toggleDusk(localStorage.getItem('rr-dusk') === '1');
+    applyQuality();
     vehGLTFs = assets.vehicleGLTFs;
     setVehicle(owned.includes(vehSel) ? vehSel : 'rickshaw');
     // Start the car on the first road sample, facing along the road
