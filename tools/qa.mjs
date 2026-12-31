@@ -41,6 +41,8 @@ const browser = await puppeteer.launch({
   args: ['--no-sandbox', '--disable-dev-shm-usage', '--enable-unsafe-swiftshader', '--use-angle=swiftshader',
     '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'],
   defaultViewport: { width: 1280, height: 720 },
+  // Screenshots and evaluations on a slow machine can run past the 180 s default protocol timeout.
+  protocolTimeout: 600000,
 });
 
 const report = { errors: [], warnings: [], checks: {} };
