@@ -84,7 +84,7 @@ export function makeCabin(group, driverTpl, kind = 'car', citTpl = null) {
     : spawnRig(driverTpl, driverTpl.clips, 0, 0, 0, 0);
   const seatX = (c.x + fwd.x * along + right.x * across) * S;
   const seatZ = (c.z + fwd.z * along + right.z * across) * S;
-  const floorY = (box.min.y + H * 0.08) * S;
+  const floorY = (box.min.y + (isBig ? 0.7 : H * 0.08)) * S; // a bus has a raised floor (0.7 m, see vehicles.js)
   const yaw = Math.atan2(fwd.x, fwd.z);
   if (!adult) {
     rig.inst.position.set(seatX, seatY * S, seatZ);
@@ -139,7 +139,7 @@ export function makeCabin(group, driverTpl, kind = 'car', citTpl = null) {
   const bodyMeshes = [];
   if (!bike) {
     group.traverse((o) => {
-      if (o.isMesh && !isInside(o, root)) bodyMeshes.push(o);
+      if (o.isMesh && !o.userData.noCut && !isInside(o, root)) bodyMeshes.push(o);
     });
   }
   const plane = new THREE.Plane();

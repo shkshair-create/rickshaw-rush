@@ -285,6 +285,27 @@ export function makeDriver(gltf, parent) {
   return p;
 }
 
+// Passengers for a bus: seated on the given seats (x, z in the bus's own metres, floor at floorY), facing forward.
+// The adults load in buildPeople, which can come after the bus is built, so the request waits until then.
+const busJobs = [];
+export function addBusPassengers(inner, key, seats, floorY) {
+  busJobs.push({ inner, key, seats, floorY });
+  flushBusJobs();
+}
+function flushBusJobs() {
+  if (!Object.keys(adults).length) return;
+  while (busJobs.length) {
+    const j = busJobs.shift();
+    j.seats.forEach((s, i) => {
+      const rig = spawnCitizen(adultTemplate(j.key + i), 0, 0, 0, 0);
+      sitPose(rig, 'lap');
+      seatAt(rig, s.x, j.floorY, s.z, 0);
+      rig.inst.traverse((o) => { if (o.isMesh) o.userData.noCut = true; });
+      j.inner.add(rig.inst);
+    });
+  }
+}
+
 // The realistic adult templates, filled by buildPeople. Cabins, the train and the buses take their passengers from here.
 export const adults = {};
 // A template for a passenger or driver: the same adult for the same key (a vehicle id, say), so the cars differ.
@@ -302,6 +323,7 @@ export function buildPeople(scene, gltfs, world) {
     tpl[name] = makeCitizen(gltfs[name]);
     adults[name] = tpl[name];
   }
+  flushBusJobs(); // buses built before the adults were loaded
   const names = PEOPLE_FILES;
   const rand = rng(20261230);
   const list = [];

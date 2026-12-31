@@ -3,6 +3,7 @@
 // dark tyres with chrome hubs, glowing lamps and (supercar) a coloured underglow. The cargo truck and the bus are built
 // here from boxes and cylinders. Every vehicle has wheels that spin and steer. Forward is +z.
 import * as THREE from 'three';
+import { addBusPassengers } from './people.js';
 
 export const VEHICLE_FILES = ['sedan-sports', 'suv-luxury', 'race-future', 'truck-flat', 'police', 'mountain-bike'];
 
@@ -257,19 +258,73 @@ function truckVehicle(def) {
   return { inner, wheels };
 }
 
+// City bus, built in metres (11 m long, front at +z): a hollow body with see-through side windows, a front door,
+// a raised floor, rows of seats (instanced) and six seated passengers added by people.js once the adults are loaded.
+const BUS_HALF_W = 1.25;
+const BUS_FLOOR = 0.7; // interior floor height; cabin.js puts the bus driver's feet here too
+const BUS_ROW_Z = (i) => -4.2 + i * 0.85; // nine rows of seats, from the back to the middle
+const BUS_SEAT_X = [-0.98, -0.52, 0.52, 0.98]; // four seats a row, aisle in the middle
+const BUS_RIDERS = [1, 6, 10, 15, 22, 29]; // seat indices with a passenger
+const BUS_GLASS_MAT = new THREE.MeshStandardMaterial({ color: 0x1a2430, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.32, depthWrite: false });
+const BUS_SEAT_MAT = new THREE.MeshStandardMaterial({ color: 0x2b4f8c, roughness: 0.85, metalness: 0 });
+const BUS_DARK = new THREE.MeshStandardMaterial({ color: 0x2a2e36, roughness: 0.6, metalness: 0.2 });
+
 function busVehicle(def) {
   const inner = new THREE.Group();
   const yellow = paint(null, 0xf2b11c, 0.2, 0.32);
   const white = paint(null, 0xf4f4f0, 0.1, 0.35);
   const L = 11;
-  inner.add(box(2.5, 2.75, L, yellow, 0, 1.925, 0));
-  inner.add(box(2.54, 0.85, L - 1.2, GLASS, 0, 2.55, 0));
-  inner.add(box(2.46, 0.14, L - 0.8, white, 0, 3.4, 0));
-  inner.add(box(2.52, 0.2, L - 1.0, STRIPE, 0, 1.0, 0));
-  inner.add(box(2.3, 1.45, 0.06, GLASS, 0, 2.25, L / 2 + 0.01));
-  inner.add(box(1.9, 0.26, 0.05, HEAD_MAT, 0, 3.05, L / 2 + 0.02));
-  inner.add(box(2.56, 2.4, 0.9, GLASS, 1.27, 1.9, 3.8)); // door glass on the side
-  inner.add(box(2.6, 0.3, 0.2, RUBBER, 0, 0.45, L / 2 + 0.05));
+  const H = BUS_HALF_W;
+  // Side walls: a skirt, a row of windows between yellow pillars, a yellow band above the windows, a blue stripe
+  for (const s of [-1, 1]) {
+    const x = s * H;
+    inner.add(box(0.05, 0.45, L - 0.1, yellow, x, 0.775, 0));
+    inner.add(box(0.05, 0.45, L - 0.1, yellow, x, 3.075, 0));
+    inner.add(box(0.06, 0.12, L - 0.2, STRIPE, s * (H + 0.005), 0.95, 0));
+    const zFrom = -4.9;
+    const zTo = 3.3;
+    const bays = 7;
+    const bay = (zTo - zFrom) / bays;
+    for (let i = 0; i < bays; i++) {
+      const z = zFrom + bay * (i + 0.5);
+      inner.add(box(0.02, 1.85, bay - 0.12, BUS_GLASS_MAT, s * (H + 0.012), 1.925, z));
+    }
+    for (let i = 0; i <= bays; i++) {
+      inner.add(box(0.08, 1.9, 0.1, yellow, x, 1.925, zFrom + bay * i));
+    }
+    // Front door on the -x side: a dark frame with two glass panes
+    if (s < 0) {
+      inner.add(box(0.06, 2.25, 1.6, BUS_DARK, -H - 0.03, 1.8, 4.15));
+      inner.add(box(0.02, 1.9, 0.66, BUS_GLASS_MAT, -H - 0.06, 1.7, 3.75));
+      inner.add(box(0.02, 1.9, 0.66, BUS_GLASS_MAT, -H - 0.06, 1.7, 4.55));
+    }
+  }
+  // Roof, back wall, front (windscreen, bumper, headlights, tail lamps)
+  inner.add(box(2.5, 0.14, L, white, 0, 3.38, 0));
+  inner.add(box(2.5, 2.75, 0.06, yellow, 0, 1.925, -5.47));
+  inner.add(box(2.5, 0.45, 0.08, yellow, 0, 3.075, 5.46));
+  inner.add(box(2.42, 0.55, 0.08, yellow, 0, 0.8, 5.46));
+  inner.add(box(2.3, 1.85, 0.03, BUS_GLASS_MAT, 0, 1.925, 5.5));
+  inner.add(box(2.4, 0.18, 0.1, BUS_DARK, 0, 0.5, 5.42));
+  inner.add(box(0.3, 0.14, 0.05, HEAD_MAT, -0.9, 0.9, 5.52));
+  inner.add(box(0.3, 0.14, 0.05, HEAD_MAT, 0.9, 0.9, 5.52));
+  inner.add(box(0.3, 0.2, 0.05, TAIL_MAT, -0.9, 1.6, -5.52));
+  inner.add(box(0.3, 0.2, 0.05, TAIL_MAT, 0.9, 1.6, -5.52));
+  // Interior floor and seats (instanced: one mesh for the cushions, one for the backs)
+  inner.add(box(2.44, 0.06, L - 0.12, BUS_DARK, 0, BUS_FLOOR - 0.03, 0));
+  const seats = [];
+  for (let r = 0; r < 9; r++) for (const x of BUS_SEAT_X) seats.push({ x, z: BUS_ROW_Z(r) });
+  seats.push({ x: -0.52, z: 3.7 }); // the bus driver's seat (the cabin puts the driver here)
+  const cushions = new THREE.InstancedMesh(new THREE.BoxGeometry(0.42, 0.1, 0.42), BUS_SEAT_MAT, seats.length);
+  const backs = new THREE.InstancedMesh(new THREE.BoxGeometry(0.42, 0.7, 0.08), BUS_SEAT_MAT, seats.length);
+  const m = new THREE.Matrix4();
+  seats.forEach((s, i) => {
+    cushions.setMatrixAt(i, m.makeTranslation(s.x, BUS_FLOOR + 0.4, s.z));
+    backs.setMatrixAt(i, m.makeTranslation(s.x, BUS_FLOOR + 0.75, s.z - 0.2));
+  });
+  cushions.castShadow = true;
+  backs.castShadow = true;
+  inner.add(cushions, backs);
   const wheels = [
     procWheel(inner, -1.12, 0.5, 3.5, 0.5, 0.35),
     procWheel(inner, 1.12, 0.5, 3.5, 0.5, 0.35),
@@ -278,7 +333,8 @@ function busVehicle(def) {
     procWheel(inner, -1.12, 0.5, -4.3, 0.5, 0.35),
     procWheel(inner, 1.12, 0.5, -4.3, 0.5, 0.35),
   ];
-  return { inner, wheels };
+  const riders = BUS_RIDERS.map((i) => seats[i]).filter(Boolean);
+  return { inner, wheels, riders, floorY: BUS_FLOOR };
 }
 
 // Build one vehicle. gltfs: the loaded Kenney models by name. Returns { def, group, wheels, box, lamps, under }.
@@ -290,6 +346,7 @@ export function buildVehicle(def, gltfs, glowTex) {
   else if (def.kind === 'bike') built = { inner: gltfs[def.model].scene.clone(true), wheels: [] };
   else throw new Error('unknown vehicle kind ' + def.kind);
   const { holder, box: bb } = fit(built.inner, def.len);
+  if (built.riders) addBusPassengers(built.inner, def.id, built.riders, built.floorY); // seated, in the bus's own metres
   const info = addLights(holder, bb, { ...def, glowTex });
   return { def, group: holder, wheels: built.wheels, box: bb, lamps: info.lamps, under: info.under };
 }
