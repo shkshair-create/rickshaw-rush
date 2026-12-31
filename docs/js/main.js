@@ -1,6 +1,7 @@
 // Rickshaw Rush: game loop, rules, HUD, camera and loading.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -11,7 +12,7 @@ import { buildWorld, emitDust, updateDust, RACING_NAMES, CHECK_COUNT } from './w
 import { Vehicle } from './vehicle.js';
 import { Input } from './input.js';
 import { Sound } from './audio.js';
-import { makeDriver, makeTemplate, spawn as spawnRig, play as playClip, PEOPLE_FILES, DRIVER_FILE } from './people.js';
+import { makeDriver, makeTemplate, spawn as spawnRig, play as playClip, PEOPLE_FILES, CITIZEN_FILES, DRIVER_FILE } from './people.js';
 import { OnFoot, freeAt } from './onfoot.js';
 import { buildInterior, disposeInterior, DOOR_REACH } from './interior.js';
 import { makeCabin } from './cabin.js';
@@ -130,7 +131,7 @@ composer.addPass(new OutputPass());
 
 // ---- Loading ----
 let loaded = 0;
-const TOTAL = 1 + 1 + NATURE.length + RACING_NAMES.length + PEOPLE_FILES.length + TRAFFIC_FILES.length + VEHICLE_FILES.length + 9 + 24; // hdr, rickshaw, nature, racing, people, traffic, vehicles, texture maps
+const TOTAL = 1 + 1 + NATURE.length + RACING_NAMES.length + PEOPLE_FILES.length + CITIZEN_FILES.length + TRAFFIC_FILES.length + VEHICLE_FILES.length + 9 + 24; // hdr, rickshaw, nature, racing, people, traffic, vehicles, texture maps
 const manager = new THREE.LoadingManager();
 function bumpProgress(label) {
   loaded++;
@@ -149,6 +150,7 @@ function loadTex(url, srgb) {
   );
 }
 const gltfLoader = new GLTFLoader(manager);
+gltfLoader.setMeshoptDecoder(MeshoptDecoder); // the realistic characters are meshopt-compressed
 function loadGLB(url) {
   return new Promise((res, rej) =>
     gltfLoader.load(url, (g) => {
@@ -214,6 +216,9 @@ async function loadAll() {
   const people = {};
   for (const name of PEOPLE_FILES) {
     people[name] = await loadGLB('assets/models/characters/' + name + '.glb');
+  }
+  for (const name of CITIZEN_FILES) {
+    people[name] = await loadGLB('assets/models/citizens/' + name + '.glb');
   }
   const trafficGLTFs = {};
   for (const name of TRAFFIC_FILES) {
@@ -1432,6 +1437,7 @@ function placeSun(sun, x, y, z) {
 const camPos = new THREE.Vector3(0, 10, 0);
 const camLook = new THREE.Vector3();
 let fovNow = 62;
+let shotCam = null; // QA close-up camera, see window.__rr.shot
 function snapCamera() {
   const h = vehicle.heading;
   camPos.set(vehicle.x - Math.sin(h) * curDef.camBack, vehicle.y + curDef.camUp, vehicle.z - Math.cos(h) * curDef.camBack);
@@ -1439,6 +1445,7 @@ function snapCamera() {
   camera.lookAt(vehicle.x + Math.sin(h) * 6, vehicle.y + 1.2, vehicle.z + Math.cos(h) * 6);
 }
 function updateCamera(dt, boosting, turntableT) {
+  if (shotCam) { camera.position.copy(shotCam.pos); camera.lookAt(shotCam.look); return; } // QA close-up (null in play)
   if (onFoot && state === 'play') {
     if (railway && railway.riding) railway.placeCamera(camera, footYaw); // window view from the train
     else updateFootCamera(dt);
@@ -2106,8 +2113,10 @@ loadAll()
       landmarks: () => landmarks, districts: () => districts, gameState: () => game, togglePhoto, toggleDusk, isDusk: () => duskOn, isPhoto: () => photoOn,
       sunLight: () => sunLight, lightNow: () => ({ sun: sunLight.intensity, hemi: hemiLight.intensity, env: scene.environmentIntensity, exp: renderer.toneMappingExposure }),
       setFootYaw: (v) => { footYaw = v; footDragT = 1e9; }, // hold the camera yaw still for the QA walk
+      ped: () => (world.people ? world.people.list.filter((p) => p.cit).slice(0, 12).map((p) => ({ x: p.bx, y: p.inst.position.y, z: p.bz, walker: p.walker, vis: p.inst.visible, leg: p.bones && p.bones.thigh_l ? +p.bones.thigh_l.quaternion.x.toFixed(4) : null })) : []),
       houses: () => (world.houses || []).filter((h) => h.kind === 'house').map((h) => ({ x: +h.x.toFixed(2), z: +h.z.toFixed(2), rot: h.rot, doorX: +h.doorX.toFixed(2), doorZ: +h.doorZ.toFixed(2) })),
       brawl: () => brawl, // street fighters and pedestrians on foot, for the QA run
+      shot: (c) => { shotCam = c ? { pos: new THREE.Vector3(...c.pos), look: new THREE.Vector3(...c.look) } : null; }, // QA: fixed camera
       enterNear: () => { const h = houseAt(foot.x, foot.z); if (h) enterHouse(h); return h ? true : false; },
     };
   })
