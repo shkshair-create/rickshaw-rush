@@ -2,7 +2,7 @@
 // and the wheel turns with the steering. While you are inside, the roof of the body is cut away (a clipping plane)
 // so the driver can be seen from the chase camera. The cut is removed when you get out.
 import * as THREE from 'three';
-import { spawn as spawnRig, play as playClip } from './people.js';
+import { spawn as spawnRig, play as playClip, spawnCitizen, sitPose, handsOn, seatAt } from './people.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const WHEEL_MAT = new THREE.MeshStandardMaterial({ color: 0x17181b, roughness: 0.55, metalness: 0.1 });
@@ -50,8 +50,9 @@ function forwardOf(group) {
 }
 
 // Build the cabin for a car body. group: the fitted model (the car's own space). driverTpl: the character template
-// ({ holder, clips }) used for the on-foot character. Returns { setActive, update, rig, wheel }.
-export function makeCabin(group, driverTpl, kind = 'car') {
+// ({ holder, clips }) used for the on-foot character. citTpl: a realistic adult template (makeCitizen); when given,
+// the driver is that adult, seated with both hands on the wheel. Returns { setActive, update, rig, wheel }.
+export function makeCabin(group, driverTpl, kind = 'car', citTpl = null) {
   const bike = kind === 'bike'; // a rider on a bike: no wheel and no roof
   const box = localBox(group);
   const size = box.getSize(new THREE.Vector3());
@@ -72,12 +73,25 @@ export function makeCabin(group, driverTpl, kind = 'car') {
   root.visible = false;
   group.add(root);
 
-  // Seated driver
-  const rig = spawnRig(driverTpl, driverTpl.clips, 0, 0, 0, 0);
-  rig.inst.position.set(c.x + fwd.x * along + right.x * across, seatY, c.z + fwd.z * along + right.z * across);
-  rig.inst.rotation.y = Math.atan2(fwd.x, fwd.z);
-  root.add(rig.inst);
-  playClip(rig, 'drive');
+  // The group may be scaled to fit the model; the driver is placed in metres inside a holder with the inverse scale.
+  const S = group.scale.x || 1;
+  const adult = !!citTpl && !bike;
+  const holder = new THREE.Group();
+  holder.scale.setScalar(1 / S);
+  root.add(holder);
+  const rig = adult
+    ? spawnCitizen(citTpl, 0, 0, 0, 0)
+    : spawnRig(driverTpl, driverTpl.clips, 0, 0, 0, 0);
+  const seatX = (c.x + fwd.x * along + right.x * across) * S;
+  const seatZ = (c.z + fwd.z * along + right.z * across) * S;
+  const floorY = (box.min.y + H * 0.08) * S;
+  const yaw = Math.atan2(fwd.x, fwd.z);
+  if (!adult) {
+    rig.inst.position.set(seatX, seatY * S, seatZ);
+    rig.inst.rotation.y = yaw;
+    playClip(rig, 'drive');
+  }
+  holder.add(rig.inst);
 
   // Steering wheel: in front of the driver, tilted back toward the driver. Its own +z points at the driver.
   const wheel = new THREE.Group(); // the spin (turns with the steering)
@@ -95,13 +109,30 @@ export function makeCabin(group, driverTpl, kind = 'car') {
   wheel.add(spin);
   const toDriver = new THREE.Vector3().copy(fwd).multiplyScalar(-0.85).add(new THREE.Vector3(0, 0.5, 0)).normalize();
   wheel.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), toDriver);
+  // The wheel lives in the group's own space (seatX / seatZ are in the holder's space, which is scaled by S)
   const rimCentre = new THREE.Vector3(
-    rig.inst.position.x + fwd.x * 0.42,
+    seatX / S + fwd.x * 0.42,
     seatY + 0.45,
-    rig.inst.position.z + fwd.z * 0.42,
+    seatZ / S + fwd.z * 0.42,
   );
   wheel.position.copy(rimCentre);
   if (!bike) root.add(wheel);
+  if (adult) {
+    // Seat the adult with the wheel's rim points as the hand targets (in the adult's own space)
+    sitPose(rig, 'lap');
+    seatAt(rig, seatX, floorY, seatZ, yaw);
+    root.updateWorldMatrix(true, true);
+    const hl = rig.inst.worldToLocal(spin.localToWorld(new THREE.Vector3(-RIM_R * 0.9, 0, 0)));
+    const hr = rig.inst.worldToLocal(spin.localToWorld(new THREE.Vector3(RIM_R * 0.9, 0, 0)));
+    sitPose(rig, 'wheel', hl, hr);
+    // The arm pose moved the legs a little, so seat again on the final pose, then put the hands on the rim
+    seatAt(rig, seatX, floorY, seatZ, yaw);
+    root.updateWorldMatrix(true, true);
+    const hl2 = rig.inst.worldToLocal(spin.localToWorld(new THREE.Vector3(-RIM_R * 0.9, 0, 0)));
+    const hr2 = rig.inst.worldToLocal(spin.localToWorld(new THREE.Vector3(RIM_R * 0.9, 0, 0)));
+    handsOn(rig, hl2, hr2);
+    root.updateWorldMatrix(true, true);
+  }
 
   // Roof cut: keep everything below a plane at the top of the cabin (local space)
   const cutY = box.min.y + H * (isBig ? 0.9 : 0.72);
@@ -132,14 +163,25 @@ export function makeCabin(group, driverTpl, kind = 'car') {
   function setActive(on) {
     root.visible = on;
     setCut(on);
-    if (on) rig.mixer.update(0);
+    if (on && rig.mixer) rig.mixer.update(0);
   }
 
-  // Each frame: the steering turns the wheel, the driver's animation plays, the cut plane follows the car.
+  const _hl = new THREE.Vector3();
+  const _hr = new THREE.Vector3();
+  // Each frame: the steering turns the wheel, the hands follow the rim, the cut plane follows the car.
   function update(dt, steer) {
     if (!root.visible) return;
-    rig.mixer.update(dt);
+    if (rig.mixer) rig.mixer.update(dt);
     spin.rotation.z = steer * STEER_TURN;
+    if (adult) {
+      spin.updateWorldMatrix(true, false);
+      rig.inst.updateWorldMatrix(true, false);
+      handsOn(
+        rig,
+        rig.inst.worldToLocal(spin.localToWorld(_hl.set(-RIM_R * 0.9, 0, 0))),
+        rig.inst.worldToLocal(spin.localToWorld(_hr.set(RIM_R * 0.9, 0, 0)))
+      );
+    }
     if (cut) {
       pt.set(0, cutY, 0).applyMatrix4(group.matrixWorld);
       nrm.set(0, -1, 0).transformDirection(group.matrixWorld);

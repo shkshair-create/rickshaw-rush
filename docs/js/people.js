@@ -128,7 +128,7 @@ export function spawn(template, clips, x, y, z, yaw) {
 }
 
 // Spawn a realistic adult with its own bone table, standing in the rest pose.
-function spawnCitizen(template, x, y, z, yaw) {
+export function spawnCitizen(template, x, y, z, yaw) {
   const sp = spawn(template, {}, x, y, z, yaw);
   sp.cit = true;
   sp.rest = template.rest;
@@ -160,6 +160,111 @@ function posePed(p, gait, amt) {
   setBone(p, 'upperarm_r', 0, 0, 1.0 - s * 0.12);
 }
 
+// ---- Seated poses for realistic adults ----
+// The bones are aimed rather than turned by fixed angles: each bone is turned so that it points at a
+// target direction (in the character's own space, before it is placed). This works whatever the rig's
+// axes are. Call these on a fresh copy (the instance at the origin, unrotated), then place it with seatAt.
+const _up = new THREE.Vector3(0, 1, 0);
+const _down = new THREE.Vector3(0, -1, 0);
+const _tmpV = new THREE.Vector3();
+const _tmpV2 = new THREE.Vector3();
+const _tmpQ = new THREE.Quaternion();
+const _tmpQ2 = new THREE.Quaternion();
+const _tmpQ3 = new THREE.Quaternion();
+
+// Turn bone `name` so that the line to its child bone `child` points along dir (character space).
+function aimBone(p, name, child, dir) {
+  const b = p.bones[name];
+  const c = p.bones[child];
+  if (!b || !c) return;
+  const inst = p.inst;
+  inst.updateWorldMatrix(true, false);
+  const pa = inst.worldToLocal(b.getWorldPosition(_tmpV));
+  const pc = inst.worldToLocal(c.getWorldPosition(_tmpV2));
+  const cur = pc.sub(pa).normalize();
+  const want = dir.clone().normalize();
+  if (cur.lengthSq() < 1e-8) return;
+  const dq = _tmpQ.setFromUnitVectors(cur, want);
+  inst.getWorldQuaternion(_tmpQ2);
+  const qi = _tmpQ2.clone();
+  const worldDelta = qi.clone().multiply(dq).multiply(qi.clone().invert());
+  const bw = b.getWorldQuaternion(_tmpQ3.clone());
+  const pw = b.parent.getWorldQuaternion(new THREE.Quaternion());
+  b.quaternion.copy(pw.invert().multiply(worldDelta.multiply(bw)));
+  b.updateWorldMatrix(false, true);
+}
+
+// Point the bone's child joint at a target position (character space).
+function aimAt(p, name, child, target) {
+  const b = p.bones[name];
+  if (!b) return;
+  p.inst.updateWorldMatrix(true, false);
+  const pa = p.inst.worldToLocal(b.getWorldPosition(new THREE.Vector3()));
+  aimBone(p, name, child, target.clone().sub(pa));
+}
+
+// Forward of the character (horizontal), from the heel to the ball of the foot.
+function forwardOf(p) {
+  const inst = p.inst;
+  inst.updateWorldMatrix(true, false);
+  const heel = inst.worldToLocal(p.bones.foot_l.getWorldPosition(new THREE.Vector3()));
+  const toe = inst.worldToLocal(p.bones.ball_l.getWorldPosition(new THREE.Vector3()));
+  const f = toe.sub(heel);
+  f.y = 0;
+  return f.lengthSq() > 1e-8 ? f.normalize() : new THREE.Vector3(0, 0, 1);
+}
+
+// Sit the adult on an invisible seat: back upright, thighs forward, feet flat on the floor.
+// hands: 'lap' rests them on the thighs; 'wheel' puts them on the points wheelL / wheelR (character space).
+export function sitPose(p, hands = 'lap', wheelL = null, wheelR = null) {
+  const f = forwardOf(p);
+  p.fwd = f.clone();
+  aimBone(p, 'pelvis', 'spine_01', _up);
+  aimBone(p, 'spine_01', 'spine_02', _up.clone().addScaledVector(f, -0.04).normalize());
+  aimBone(p, 'spine_02', 'spine_03', _up);
+  aimBone(p, 'spine_03', 'neck_01', _up);
+  aimBone(p, 'neck_01', 'head', _up);
+  for (const s of ['l', 'r']) {
+    aimBone(p, 'thigh_' + s, 'calf_' + s, f.clone().addScaledVector(_down, 0.06));
+    aimBone(p, 'calf_' + s, 'foot_' + s, _down);
+    aimBone(p, 'foot_' + s, 'ball_' + s, f);
+  }
+  if (hands === 'wheel' && wheelL && wheelR) {
+    handsOn(p, wheelL, wheelR);
+  } else {
+    for (const s of ['l', 'r']) {
+      aimBone(p, 'upperarm_' + s, 'lowerarm_' + s, _down.clone().addScaledVector(f, 0.35));
+      aimBone(p, 'lowerarm_' + s, 'hand_' + s, f.clone().addScaledVector(_down, 0.2));
+    }
+  }
+}
+
+// Put both hands on two points (character space). Called every frame by the steering wheel.
+export function handsOn(p, wheelL, wheelR) {
+  aimAt(p, 'upperarm_l', 'lowerarm_l', wheelL);
+  aimAt(p, 'lowerarm_l', 'hand_l', wheelL);
+  aimAt(p, 'upperarm_r', 'lowerarm_r', wheelR);
+  aimAt(p, 'lowerarm_r', 'hand_r', wheelR);
+}
+
+// Place a sitting adult: the seat's centre (x, z) in the parent's space, the floor at floorY, facing yaw.
+// Returns the instance's position; the pose must already be set.
+export function seatAt(p, x, floorY, z, yaw) {
+  const inst = p.inst;
+  inst.position.set(0, 0, 0);
+  inst.rotation.set(0, yaw, 0);
+  inst.updateWorldMatrix(true, false);
+  const pelvis = inst.worldToLocal(p.bones.pelvis.getWorldPosition(new THREE.Vector3()));
+  const rotated = pelvis.clone().applyAxisAngle(_up, yaw);
+  let low = Infinity;
+  for (const n of ['foot_l', 'foot_r', 'ball_l', 'ball_r']) {
+    const q = inst.worldToLocal(p.bones[n].getWorldPosition(new THREE.Vector3()));
+    low = Math.min(low, q.y);
+  }
+  inst.position.set(x - rotated.x, floorY - low + CIT_FOOT * 0.5, z - rotated.z);
+  inst.updateWorldMatrix(true, true);
+}
+
 export function play(p, name, offset = 0) {
   const a = p.actions[name];
   if (!a || p.cur === name) return;
@@ -180,11 +285,23 @@ export function makeDriver(gltf, parent) {
   return p;
 }
 
+// The realistic adult templates, filled by buildPeople. Cabins, the train and the buses take their passengers from here.
+export const adults = {};
+// A template for a passenger or driver: the same adult for the same key (a vehicle id, say), so the cars differ.
+export function adultTemplate(key = '') {
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+  return adults[CITIZEN_FILES[h % CITIZEN_FILES.length]];
+}
+
 // Pedestrians along the village and market streets, plus customers at the delivery stops.
 export function buildPeople(scene, gltfs, world) {
   const tpl = {};
   for (const name of PEOPLE_FILES) tpl[name] = makeTemplate(gltfs[name]);
-  for (const name of CITIZEN_FILES) tpl[name] = makeCitizen(gltfs[name]);
+  for (const name of CITIZEN_FILES) {
+    tpl[name] = makeCitizen(gltfs[name]);
+    adults[name] = tpl[name];
+  }
   const names = PEOPLE_FILES;
   const rand = rng(20261230);
   const list = [];

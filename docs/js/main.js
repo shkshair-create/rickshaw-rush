@@ -12,7 +12,7 @@ import { buildWorld, emitDust, updateDust, RACING_NAMES, CHECK_COUNT } from './w
 import { Vehicle } from './vehicle.js';
 import { Input } from './input.js';
 import { Sound } from './audio.js';
-import { makeDriver, makeTemplate, spawn as spawnRig, play as playClip, PEOPLE_FILES, CITIZEN_FILES, DRIVER_FILE } from './people.js';
+import { makeDriver, makeTemplate, spawn as spawnRig, play as playClip, PEOPLE_FILES, CITIZEN_FILES, DRIVER_FILE, adultTemplate } from './people.js';
 import { OnFoot, freeAt } from './onfoot.js';
 import { buildInterior, disposeInterior, DOOR_REACH } from './interior.js';
 import { makeCabin } from './cabin.js';
@@ -444,7 +444,7 @@ let driverTpl = null; // the character template, also used for the seated driver
 // Show or hide the driver and steering wheel inside a car (the rickshaw has its own driver and no wheel)
 function setCabin(b, on) {
   if (!b || b.def.id === 'rickshaw') return;
-  if (on && !b.cabin && driverTpl) b.cabin = makeCabin(b.group, driverTpl, b.def.kind === 'bike' ? 'bike' : 'car');
+  if (on && !b.cabin && driverTpl) b.cabin = makeCabin(b.group, driverTpl, b.def.kind === 'bike' ? 'bike' : 'car', adultTemplate(b.def.id));
   if (b.cabin) b.cabin.setActive(on);
 }
 let vehGLTFs = null;
