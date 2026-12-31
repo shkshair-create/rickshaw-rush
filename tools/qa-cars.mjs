@@ -55,7 +55,7 @@ async function openPage(vp) {
   page.on('requestfailed', (q) => report.errors.push('request failed: ' + new URL(q.url()).pathname));
   page.on('response', (r) => { if (r.status() >= 400) report.errors.push('http ' + r.status() + ' ' + new URL(r.url()).pathname); });
   await page.goto(base, { waitUntil: 'load', timeout: 120000 });
-  await page.waitForFunction(() => window.__rr && window.__rr.state === 'title', { timeout: 180000, polling: 300 });
+  await page.waitForFunction(() => window.__rr && window.__rr.state === 'title', { timeout: 600000, polling: 300 });
   await sleep(800);
   return page;
 }

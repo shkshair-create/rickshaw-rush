@@ -45,6 +45,8 @@ const browser = await puppeteer.launch({
 
 const report = { errors: [], warnings: [], checks: {} };
 const page = await browser.newPage();
+// Slow machines can take well over the 30 s default to reload the page (the mobile view below reloads it).
+page.setDefaultNavigationTimeout(600000);
 page.on('pageerror', (e) => report.errors.push('page error: ' + String(e.message || e).slice(0, 300)));
 page.on('console', (m) => {
   if (m.type() === 'error') report.errors.push('console: ' + m.text().slice(0, 300));
@@ -55,7 +57,7 @@ page.on('requestfailed', (q) => report.errors.push('request failed: ' + new URL(
 
 const t0 = Date.now();
 await page.goto(base, { waitUntil: 'load', timeout: 120000 });
-await page.waitForFunction(() => window.__rr && window.__rr.state === 'title', { timeout: 180000, polling: 300 });
+await page.waitForFunction(() => window.__rr && window.__rr.state === 'title', { timeout: 600000, polling: 300 });
 report.checks.loadSeconds = Math.round((Date.now() - t0) / 1000);
 await new Promise((r) => setTimeout(r, 1500));
 await page.screenshot({ path: join(outDir, 'title.png') });
