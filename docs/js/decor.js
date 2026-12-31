@@ -379,10 +379,10 @@ export function buildDecor(scene, tex) {
       map: t.color, normalMap: t.normal, roughnessMap: t.rough, roughness: rough, metalness: 0, vertexColors: true, side: THREE.DoubleSide,
     };
   };
-  mats.wall_plaster = new THREE.MeshStandardMaterial(pbr(tex.plaster, 1));
-  mats.wall_brick = new THREE.MeshStandardMaterial(pbr(tex.brick, 1));
+  mats.wall_plaster = new THREE.MeshStandardMaterial(pbr(tex.plaster_amb, 1));
+  mats.wall_brick = new THREE.MeshStandardMaterial(pbr(tex.brick_amb, 1));
   mats.wall_beige = new THREE.MeshStandardMaterial(pbr(tex.wall_beige, 1));
-  mats.roof_clay = new THREE.MeshStandardMaterial(pbr(tex.roof_clay, 1));
+  mats.roof_clay = new THREE.MeshStandardMaterial(pbr(tex.roof_tile_amb, 1));
   mats.roof_grey = new THREE.MeshStandardMaterial(pbr(tex.roof_grey, 1));
   mats.wood = new THREE.MeshStandardMaterial(pbr(tex.wood_blue, 1));
   mats.plain = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide });

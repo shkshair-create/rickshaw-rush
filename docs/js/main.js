@@ -194,6 +194,15 @@ async function loadAll() {
       rough: await loadTex(base + 'rough.jpg', false),
     };
   }
+  // Extra CC0 PBR sets (ambientCG, downscaled to 512 px): brick, plaster, roof tiles, concrete and pavers.
+  for (const name of ['brick_amb', 'plaster_amb', 'roof_tile_amb', 'concrete_amb', 'pavers_amb']) {
+    const base = 'assets/textures/pbr/' + name + '/';
+    house[name] = {
+      color: await loadTex(base + 'color.jpg', true),
+      normal: await loadTex(base + 'normal.jpg', false),
+      rough: await loadTex(base + 'rough.jpg', false),
+    };
+  }
   const natureGLBs = {};
   for (const name of NATURE) {
     natureGLBs[name] = await loadGLB('assets/models/nature/' + name + '.glb');
